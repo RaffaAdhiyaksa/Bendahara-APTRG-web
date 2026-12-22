@@ -8,8 +8,8 @@ test("tamu tidak bisa membuka data, bukti, atau aksi bendahara", async ({ reques
   const base = process.env.SUPABASE_URL!, anon = { apikey: process.env.SUPABASE_ANON_KEY! };
   for (const path of [`public/bukti/${f!.storage_path}`, `authenticated/bukti/${f!.storage_path}`]) expect((await request.get(`${base}/storage/v1/object/${path}`, { headers: anon })).ok()).toBe(false);
   for (const t of ["transactions", "transaction_secrets", "files", "profiles", "settings"]) expect((await request.get(`${base}/rest/v1/${t}?select=*`, { headers: anon })).ok(), t).toBe(false);
-  for (const fn of ["submit_guest", "track_status", "login_email"]) expect((await request.post(`${base}/rest/v1/rpc/${fn}`, { headers: anon, data: {} })).ok(), fn).toBe(false);
-  for (const u of ["aksi/review", "bayar", "rekening", "catat", "integrasi"]) expect((await request.post(`/api/bendahara/${u}`, { headers: { origin: APP }, data: {} })).status(), u).toBeGreaterThanOrEqual(401);
+  for (const fn of ["submit_guest", "track_status", "track_many", "track_by_wa", "guest_profile", "withdraw_guest", "login_email"]) expect((await request.post(`${base}/rest/v1/rpc/${fn}`, { headers: anon, data: {} })).ok(), fn).toBe(false);
+  for (const u of ["aksi/review", "bayar", "rekening", "catat", "integrasi", "kabari"]) expect((await request.post(`/api/bendahara/${u}`, { headers: { origin: APP }, data: {} })).status(), u).toBeGreaterThanOrEqual(401);
   expect((await request.get("/api/bendahara/ekspor", { maxRedirects: 0 })).status()).toBeGreaterThanOrEqual(401);
   expect((await request.get("/api/cron")).ok()).toBe(false);
   await page.goto("/bendahara/kas");
@@ -30,13 +30,66 @@ test("B2 tidak bisa membayar atau membuka rekening, CSV tanpa rekening penuh", a
   expect(text).toContain("RB-2627-0001");
   expect(text).not.toContain("0012345678");
 });
-test("token salah tidak membocorkan apakah kode ada", async ({ request }) => {
-  const send = async (code: string) => { const r = await request.post("/api/status", { headers: { origin: APP, "x-real-ip": "10.9.9.1" }, data: { code, token: "A".repeat(32) } }); return [r.status(), await r.text()]; };
+test("link salah tidak membocorkan apakah kode ada", async ({ request }) => {
+  const send = async (code: string) => { const r = await request.post("/api/status", { headers: { origin: APP, "x-real-ip": "10.9.9.1" }, data: { link: `${code}.${"A".repeat(32)}` } }); return [r.status(), await r.text()]; };
   expect(await send("RB-2627-0001")).toEqual(await send("RB-2627-9999"));
+});
+test("tebakan nomor WA dibatasi per kode walau alamatnya berganti", async ({ request }) => {
+  const codes = [];
+  for (let i = 0; i < 12; i++) codes.push((await request.post("/api/status", { headers: { origin: APP, "x-real-ip": `10.8.0.${i}` }, data: { code: "RB-2627-9998", wa: `08120000${1000 + i}` } })).status());
+  expect(codes.slice(10)).toEqual([429, 429]);
+  for (const u of ["revisi/buka", "pengajuan/batal"]) expect((await request.post(`/api/${u}`, { headers: { origin: APP, "x-real-ip": "10.8.1.1" }, data: { code: "RB-2627-0001" } })).status(), u).toBe(404);
+});
+test("setelah login kembali ke halaman tujuan, tapi tidak ke situs lain", async ({ browser }) => {
+  const { PASSWORD } = await import("./bantu");
+  for (const [lanjut, tujuan] of [["/bendahara/riwayat?q=RB-2627-0001", "/bendahara/riwayat?q=RB-2627-0001"], ["//jahat.test/bendahara", "/bendahara"]] as const) {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto(lanjut.startsWith("//") ? `/masuk?lanjut=${encodeURIComponent(lanjut)}` : lanjut);
+    await page.getByLabel("Username").fill("b2.demo");
+    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await page.getByRole("button", { name: "Masuk", exact: true }).click();
+    await expect(page).toHaveURL(`${APP}${tujuan}`);
+  }
+});
+test("pengajuan kedua memakai rekening tersimpan, lalu bisa dibatalkan", async ({ page }) => {
+  const nota = await photo("nota.jpg"), nama = `Uji ulang ${Date.now()}`;
+  const ajukan = async (kedua: boolean) => {
+    await page.goto("/");
+    if (kedua) { await expect(page.getByLabel("Nama pembeli")).toHaveValue(nama); await page.getByLabel("Kebutuhan").fill("Pembelian kedua"); await page.getByRole("button", { name: "Hari ini" }).click(); }
+    else await isiPembelian(page, { nama, kebutuhan: "Pembelian pertama", tim: ["UMUM"], tanggal: wib(0) });
+    await maju(page, "Lanjut");
+    await unggah(page, "Berkas Nota pembelian", nota);
+    await unggah(page, "Berkas Screenshot ACC kapten", await photo("acc.jpg"));
+    await page.getByLabel("Nama barang").fill("Kabel uji");
+    await page.getByLabel("Harga satuan").fill("15000");
+    await maju(page, "Lanjut");
+    if (kedua) await expect(page.getByLabel("Nomor rekening")).toHaveValue("");
+    else { await page.getByLabel("Bank atau e-wallet").fill("Bank Contoh"); await page.getByLabel("Nomor rekening").fill("0077001122"); await page.getByLabel("Nama pemilik rekening").fill("Uji Fiktif"); }
+    await page.getByRole("checkbox", { name: /belum pernah diajukan/ }).check();
+    if (kedua) {
+      await page.getByLabel("Bank atau e-wallet").fill("Bank Lain");
+      await maju(page, "Periksa dan kirim");
+      await expect(page.getByText("Banknya diganti. Isi juga nomor rekeningnya.")).toBeVisible();
+      await page.getByLabel("Bank atau e-wallet").fill("Bank Contoh");
+    }
+    await maju(page, "Periksa dan kirim");
+    await page.getByRole("dialog").getByRole("button", { name: /Kirim/ }).click();
+    return (await page.getByTestId("kode").textContent())!;
+  };
+  await ajukan(false);
+  const kode = await ajukan(true);
+  const { data: t } = await admin().from("transactions").select("id, recipient_last4").eq("code", kode).single();
+  expect(t!.recipient_last4).toBe("1122");
+  await page.goto("/status");
+  const kartu = page.getByRole("listitem").filter({ hasText: kode });
+  await kartu.getByRole("button", { name: "Batalkan pengajuan" }).click();
+  await page.getByRole("button", { name: "Ya, batalkan" }).click();
+  await expect(kartu.getByRole("heading", { name: "Dibatalkan" })).toBeVisible();
+  await sehat(page, "status dibatalkan");
 });
 test("percobaan berulang dibatasi", async ({ request }) => {
   const codes = [];
-  for (let i = 0; i < 22; i++) codes.push((await request.post("/api/status", { headers: { origin: APP, "x-real-ip": "10.9.9.2" }, data: { code: "RB-2627-9999", token: "B".repeat(32) } })).status());
+  for (let i = 0; i < 22; i++) codes.push((await request.post("/api/status", { headers: { origin: APP, "x-real-ip": "10.9.9.2" }, data: { link: `RB-2627-9999.${"B".repeat(32)}` } })).status());
   expect(codes.slice(0, 20)).not.toContain(429);
   expect(codes.slice(20)).toEqual([429, 429]);
 });

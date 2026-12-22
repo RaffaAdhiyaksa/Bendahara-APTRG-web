@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react";
 import Link from "next/link";
+import { RefreshOnReturn } from "@/components/refresh";
 import { buttonClass, Card, cx, Empty, Notice, PageTitle } from "@/components/ui";
 import { rupiah } from "@/lib/domain";
 import { getConnection } from "@/server/google/connection";
@@ -22,6 +23,7 @@ export default async function Page() {
   const rows: [string, number, string?][] = [["Saldo awal", s.opening], ["Pemasukan terverifikasi", s.income, "+"], ["Reimburse dibayar", s.reimburse, "−"], ["Pembelian langsung", s.direct, "−"]];
   return (
     <>
+      <RefreshOnReturn />
       <PageTitle sub={`Periode ${s.period}`} action={<Link href="/bendahara/catat" className={buttonClass()}><Plus size={18} aria-hidden />Catat transaksi</Link>}>Beranda</PageTitle>
       <div className="space-y-5">
         {!google && <Notice tone="tunggu" title="Google belum terhubung">Data aman di aplikasi ini, tapi belum disalin ke Sheets dan Drive. <Link href="/bendahara/integrasi" className="font-semibold underline underline-offset-4">Buka Integrasi</Link></Notice>}

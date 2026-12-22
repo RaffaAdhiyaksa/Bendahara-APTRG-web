@@ -2,8 +2,9 @@ import "server-only";
 import type { z } from "zod";
 import { normalizeWa } from "@/lib/domain";
 import type { guestSubmitSchema, recordSchema, reviseSchema } from "@/lib/schema";
-import { encrypt, formatToken, hmac, trackingHash, trackingToken } from "./crypto";
-import { must } from "./http";
+import { encrypt, hmac, trackingHash, trackingToken } from "./crypto";
+import { profileOf, remember } from "./device";
+import { AppError, must } from "./http";
 import { serviceClient } from "./supabase";
 
 export type Receipt = { id: string; code: string; kind: string; total: number; is_late: boolean; version: number; submitted_at: string; review_status: string; payment_status: string };
@@ -27,9 +28,16 @@ export function toRpcPayload(d: Any, sessionId: string) {
 export async function submitGuest(d: z.infer<typeof guestSubmitSchema>, sessionId: string) {
   const db = serviceClient();
   const token = trackingToken(d.idempotency_key);
-  const receipt: Receipt = await must(db.rpc("submit_guest", { p: { ...toRpcPayload(d, sessionId), tracking_hash: trackingHash(token) } }));
+  const p = toRpcPayload(d, sessionId);
+  if (!d.recipient.account) {
+    const old = await profileOf(d.recipient.account_from!);
+    if (old.bank.toLowerCase() !== d.recipient.bank.toLowerCase()) throw new AppError("REKENING_WAJIB", "Bank tujuan berubah. Isi juga nomor rekeningnya.");
+    Object.assign(p.recipient!, { last4: old.last4, cipher: old.cipher });
+  }
+  const receipt: Receipt = await must(db.rpc("submit_guest", { p: { ...p, tracking_hash: trackingHash(token) } }));
+  await remember(receipt.code, token);
   const { data: s } = await db.from("settings").select("treasurer_wa").single();
   const { id: _id, ...publicReceipt } = receipt;
   void _id;
-  return { receipt: publicReceipt, token: formatToken(token), wa: (s?.treasurer_wa ?? null) as string | null };
+  return { receipt: publicReceipt, token, wa: (s?.treasurer_wa ?? null) as string | null };
 }

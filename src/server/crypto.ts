@@ -32,5 +32,4 @@ const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export function trackingToken(idempotencyKey: string): string {
   return [...hmac("lacak", idempotencyKey)].map((b) => ALPHABET[b & 31]).join("");
 }
-export const formatToken = (t: string) => t.match(/.{1,4}/g)!.join("-");
 export const trackingHash = (t: string) => sha256(`lacak:${t}`);

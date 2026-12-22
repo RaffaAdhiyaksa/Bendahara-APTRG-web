@@ -2,10 +2,11 @@
 
 ## Alur singkat
 
-1. Anggota mengisi form di halaman depan dan mendapat **kode** serta **token**.
+1. Anggota mengisi form di halaman depan dan mendapat **link status pribadi**. Perangkatnya juga mengingat pengajuan itu, jadi Cek Status langsung menampilkannya.
 2. **Bendahara 2** membuka Pengajuan, memeriksa nota dan ACC kapten, lalu menyetujui, meminta revisi, atau menolak.
 3. **Bendahara 1** menekan Proses pembayaran, menampilkan rekening, mentransfer lewat aplikasi bank, lalu mencatat buktinya.
-4. Kas berkurang saat pembayaran terkonfirmasi. Persetujuan saja belum mengurangi kas.
+4. Tekan **Kabari lewat WhatsApp** di detail transaksi. Pesan dan link statusnya sudah terisi, tinggal tekan Kirim.
+5. Kas berkurang saat pembayaran terkonfirmasi. Persetujuan saja belum mengurangi kas.
 
 Aplikasi tidak mentransfer uang. WhatsApp juga tidak terkirim otomatis: anggota tetap menekan Kirim sendiri.
 
@@ -51,7 +52,9 @@ Contoh: saldo awal 1.000.000, masuk 200.000, langsung 150.000, disetujui 100.000
 | Nominal, tanggal, atau referensi tidak cocok | B2 membuka Pengajuan > Rekonsiliasi, lalu memilih Terima atau Batalkan catatan dengan alasan |
 | Salah catat setelah Dibayar | B2 memilih Buat jurnal pembalik. Catatan lama tidak dihapus |
 | Bendahara lain sedang memproses | Hubungi orangnya dulu sebelum Ambil alih |
-| Anggota kehilangan token | Token tidak bisa ditampilkan lagi karena hanya sidik jarinya yang disimpan. Sampaikan status secara langsung. Bila perlu revisi, tolak lalu minta ajukan ulang |
+| Anggota kehilangan link status | Tekan **Kabari lewat WhatsApp** untuk mengirim ulang linknya. Kirim hanya ke nomor pemohon, karena pemegang link bisa merevisi atau membatalkan. Anggota juga bisa melihat status dengan kode dan nomor WA |
+| Muncul "Nota yang sama sudah dipakai" | Buka transaksi yang disebut dan bandingkan. Persetujuan baru bisa disimpan dengan alasan |
+| Muncul "Nomor rekening diganti saat revisi" | Konfirmasi ke pembeli lewat WhatsApp sebelum mentransfer |
 
 ## Mutasi bank
 

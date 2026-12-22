@@ -9,7 +9,7 @@ export class AppError extends Error {
 }
 const STATUS: Record<string, number> = {
   TIDAK_BERWENANG: 403, BUTUH_MFA: 403, TIDAK_DITEMUKAN: 404, STATUS_BERUBAH: 409, SEDANG_DIPROSES: 409, IDEMPOTENSI_BEDA: 409,
-  MUNGKIN_GANDA: 409, BUKAN_REVISI: 409, SESI_BERAKHIR: 401,
+  MUNGKIN_GANDA: 409, NOTA_GANDA: 409, BUKAN_REVISI: 409, SESI_BERAKHIR: 401,
 };
 
 /** Ubah galat Postgres menjadi pesan aman. Rincian teknis hanya masuk log server, tanpa isi data. */

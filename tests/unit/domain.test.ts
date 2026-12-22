@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { guessMapping, mapRows, parseAmount, parseCsv, parseDate } from "@/lib/csv";
-import { csvCell, deadlineFor, isLate, normalizeWa, rupiah, splitByTeam, subtotal, wibDate, whatsappMessage, whatsappUrl } from "@/lib/domain";
-import { guestSubmitSchema, trackSchema } from "@/lib/schema";
+import { csvCell, deadlineFor, isLate, newsMessage, normalizeWa, rupiah, splitByTeam, statusLink, subtotal, wibDate, whatsappMessage, whatsappUrl } from "@/lib/domain";
+import { guestSubmitSchema, linkSchema, lookupSchema } from "@/lib/schema";
 
 describe("tenggat WIB", () => {
   it("H+5 masih tepat waktu, H+6 terlambat", () => {
@@ -43,7 +43,16 @@ describe("validasi", () => {
   it("menolak pecahan rupiah, tim ganda, tanggal palsu, dan ACC kosong", () => {
     for (const bad of [{ items: [{ ...valid.items[0], unit_price: 10.5 }] }, { team_ids: ["fw", "fw"] }, { purchase_date: "2026-02-31" }, { acc_file_id: "" }, { items: [] }, { declared: false }]) expect(guestSubmitSchema.safeParse({ ...valid, ...bad }).success).toBe(false);
   });
-  it("menerima token dengan atau tanpa strip", () => expect(trackSchema.parse({ code: "rb-2627-0001", token: "abcd-".repeat(8) }).token).toBe("ABCD".repeat(8)));
+  it("link status dan kabar WhatsApp bisa dibuka lagi", () => {
+    const link = statusLink("https://contoh.test", "RB-2627-0001", "A1".repeat(16)), hash = new URL(link).hash.slice(1);
+    expect(linkSchema.parse({ link: hash }).link).toBe(`RB-2627-0001.${"A1".repeat(16)}`);
+    expect(linkSchema.safeParse({ link: hash.slice(0, -1) }).success).toBe(false);
+    const base = { name: "Uji", code: "RB-2627-0001", total: 5000, review: "DISETUJUI", payment: "BELUM_DIBAYAR", reason: null, paidOn: null, link };
+    expect(newsMessage({ ...base, payment: "DIBAYAR", paidOn: "2026-12-22" })).toContain("sudah dibayar pada 22 Des 2026");
+    expect(newsMessage({ ...base, review: "PERLU_REVISI", reason: "Nota buram." })).toContain("Nota buram.");
+    for (const m of [newsMessage(base), newsMessage({ ...base, review: "DITOLAK", reason: "Ganda" })]) expect(m.endsWith(link)).toBe(true);
+  });
+  it("cari status butuh kode dan nomor WA", () => expect(lookupSchema.parse({ code: "rb-2627-0001", wa: "0812 0000 0000" })).toEqual({ code: "RB-2627-0001", wa: "6281200000000" }));
 });
 describe("CSV", () => {
   it("menetralkan formula dan kutip", () => {

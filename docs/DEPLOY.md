@@ -23,7 +23,7 @@ npx supabase db push --remote=REF_PROJECT
 ```powershell
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
-3. Simpan salinan `ACCOUNT_ENC_KEY` di pengelola password. **Bila hilang, semua nomor rekening tersimpan tidak bisa dibuka.** Mengganti `TOKEN_SECRET` mematikan token lama.
+3. Simpan salinan `ACCOUNT_ENC_KEY` di pengelola password. **Bila hilang, semua nomor rekening tersimpan tidak bisa dibuka.** Mengganti `TOKEN_SECRET` mematikan link status lama; kirim ulang lewat Kabari lewat WhatsApp.
 4. Untuk Preview, pakai project Supabase terpisah. Jangan arahkan Preview ke data asli.
 
 ## 3. Akun B1 dan B2

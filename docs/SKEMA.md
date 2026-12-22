@@ -38,7 +38,9 @@ Tabel pendukung: `settings`, `role_permissions`, `period_counters`, `transaction
 - Semua tabel memakai RLS. Peran `anon` tidak punya hak apa pun; tamu hanya lewat server. Bendahara membaca dengan sesinya sendiri dan menulis lewat fungsi SQL yang memeriksa hak.
 - Total dan pembagian dihitung ulang di database. Jurnal hanya bertambah; koreksi lewat pembalik.
 - Nomor rekening dienkripsi AES-256-GCM dengan `ACCOUNT_ENC_KEY`. Setiap pembukaan masuk audit.
-- Token pelacakan hanya disimpan sebagai hash. Kode yang salah dan token yang salah memberi jawaban yang sama.
+- Token link status hanya disimpan sebagai hash dan diturunkan ulang server dari kunci idempotensi saat bendahara mengirim ulang link. Token ada di fragmen URL, jadi tidak masuk log server.
+- Perangkat pemohon menyimpan `KODE.TOKEN` di cookie HttpOnly selama 180 hari. Rekening lama dipakai ulang di server; browser hanya melihat empat angka terakhir.
+- Kode dan nomor WA hanya membaca status, dibatasi 10 percobaan per kode per jam. Merevisi dan membatalkan butuh link.
 - Bucket bukti privat. Tautannya berlaku 60 detik dan hanya untuk bendahara yang masuk.
 - Permintaan dari situs lain ditolak, halaman memakai CSP dengan nonce, dan laju masuk, lacak, kirim, serta unggah dibatasi.
 - MFA diminta untuk pembayaran, pembukaan rekening, jurnal pembalik, saldo awal, dan pengaturan bila akun memasangnya. Bisa diwajibkan untuk semua di Pengaturan.

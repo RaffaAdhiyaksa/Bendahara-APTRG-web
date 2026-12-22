@@ -31,7 +31,7 @@ export async function session(createdBy: string | null = null) {
 }
 export async function file(sessionId: string, kind: string) {
   const id = randomUUID();
-  await q("insert into public.files (id, upload_session_id, kind, status, storage_path, original_name, mime, size_bytes, md5, sha256) values ($1, $2, $3, 'TERVERIFIKASI', $4, 'uji.png', 'image/png', 10, 'm', 's')", [id, sessionId, kind, `${sessionId}/${id}`]);
+  await q("insert into public.files (id, upload_session_id, kind, status, storage_path, original_name, mime, size_bytes, md5, sha256) values ($1, $2, $3, 'TERVERIFIKASI', $4, 'uji.png', 'image/png', 10, 'm', $5)", [id, sessionId, kind, `${sessionId}/${id}`, id]);
   return id;
 }
 export const today = async () => (await q<{ d: string }>("select app.wib_date(now())::text d"))[0]!.d;

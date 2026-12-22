@@ -5,13 +5,13 @@
 | Pemeriksaan | Hasil |
 | --- | --- |
 | ESLint, TypeScript strict, build | Lulus |
-| Unit | 20 dari 20 |
-| Aturan database di Postgres asli | 34 dari 34 |
+| Unit | 21 dari 21 |
+| Aturan database di Postgres asli | 38 dari 38 |
 | Sinkronisasi: Supabase lokal asli, Google tiruan | 6 dari 6 |
-| E2E di Chrome | 25 dari 25 |
+| E2E di Chrome | 28 dari 28 |
 | Cadangan lalu pemulihan ke database lain | Jumlah transaksi, berkas, akun, dan kas sama |
 
-E2E mencakup dua alur penuh di 360, 390, 768, dan 1366 px: tanpa geser mendatar, pemeriksaan otomatis WCAG A/AA di setiap halaman, keyboard, input kamera, koneksi lambat, unggahan putus, respons hilang, akses tamu, lintas situs, undangan, MFA, dan impor mutasi.
+E2E juga mencakup link status pribadi, perangkat lain, pakai ulang rekening, pembatalan, dan batas tebakan nomor WA. Ada dua alur penuh di 360, 390, 768, dan 1366 px: tanpa geser mendatar, pemeriksaan otomatis WCAG A/AA di setiap halaman, keyboard, input kamera, koneksi lambat, unggahan putus, respons hilang, akses tamu, lintas situs, undangan, MFA, dan impor mutasi.
 
 Bug yang ditemukan lewat uji lalu diperbaiki: tanda terima kosong setelah kirim, tabel melebar di 768 px, Enter tidak melanjutkan form, area sentuh logo terlalu kecil, dan akun ber-MFA tidak bisa memulihkan password.
 

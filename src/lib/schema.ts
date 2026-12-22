@@ -36,8 +36,12 @@ export const recipientSchema = z.object({
   name: text(2, 80, "Isi nama pemilik rekening."),
 });
 
+export const trackingCode = z.string().trim().toUpperCase().regex(/^RB-\d{4}-\d{4,8}$/, "Kode berbentuk RB-2627-0001.");
 export const guestSubmitSchema = purchaseSchema.extend(evidenceSchema.shape).extend({
-  recipient: recipientSchema, declared: z.literal(true, "Centang pernyataan dulu."), idempotency_key: uuid,
+  // Nomor kosong berarti memakai rekening pengajuan lama (account_from) yang diingat perangkat ini.
+  recipient: recipientSchema.extend({ account: z.union([z.literal(""), accountNumber]), account_from: trackingCode.optional() })
+    .refine((r) => r.account !== "" || r.account_from, { path: ["account"], message: "Isi 6 sampai 20 angka." }),
+  declared: z.literal(true, "Centang pernyataan dulu."), idempotency_key: uuid,
 });
 export const reviseSchema = purchaseSchema.extend(evidenceSchema.shape).extend({
   recipient: recipientSchema.extend({ account: z.union([z.literal(""), accountNumber]) }),
@@ -58,9 +62,12 @@ export const recordSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-export const trackSchema = z.object({
-  code: z.string().trim().toUpperCase().regex(/^RB-\d{4}-\d{4,}$/, "Kode berbentuk RB-2627-0001."),
-  token: z.string().trim().toUpperCase().transform((t) => t.replace(/[^0-9A-Z]/g, "")).pipe(z.string().length(32, "Token terdiri dari 32 karakter.")),
+export const TRACK_LINK = /^RB-\d{4}-\d{4,8}\.[0-9A-Z]{32}$/;
+export const codeSchema = z.object({ code: trackingCode });
+/** Link pribadi (kode.token) atau cadangannya, kode dan nomor WA. */
+export const linkSchema = z.object({ link: z.string().regex(TRACK_LINK, "Link status tidak lengkap. Salin ulang seluruh linknya.") });
+export const lookupSchema = z.object({
+  code: trackingCode, wa: z.string().refine((v) => normalizeWa(v) !== null, "Isi nomor WA, misalnya 0812 3456 7890.").transform((v) => normalizeWa(v)!),
 });
 export const uploadStartSchema = z.object({
   kind: z.enum(["NOTA", "ACC_KAPTEN", "INVOICE", "BUKTI_BAYAR"]),

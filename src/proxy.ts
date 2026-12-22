@@ -30,7 +30,7 @@ export async function proxy(req: NextRequest) {
       },
     });
     const { data } = await db.auth.getClaims();
-    if (!data && req.nextUrl.pathname.startsWith("/bendahara")) return NextResponse.redirect(new URL("/masuk", req.url));
+    if (!data && req.nextUrl.pathname.startsWith("/bendahara")) return NextResponse.redirect(new URL(`/masuk?${new URLSearchParams({ lanjut: req.nextUrl.pathname + req.nextUrl.search })}`, req.url));
   }
   res.headers.set("content-security-policy", csp);
   return res;

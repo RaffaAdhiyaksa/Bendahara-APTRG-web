@@ -128,7 +128,41 @@ describe("pelacakan dan revisi", () => {
     const r = await submit(p);
     expect(await as({ role: "service_role" }, "select public.track_status($1, 'salah')", [r.code])).toBeNull();
     const s = await as<Record<string, unknown>>({ role: "service_role" }, "select public.track_status($1, $2)", [r.code, p.tracking_hash]);
-    expect(Object.keys(s).sort()).toEqual(["code", "is_late", "payment_status", "reason", "review_status", "submitted_at", "total", "updated_at"]);
+    expect(Object.keys(s).sort()).toEqual(["code", "is_late", "paid_on", "payment_status", "purpose", "reason", "review_status", "submitted_at", "total", "updated_at"]);
+  });
+  it("kode dan nomor WA hanya memberi status, perangkat hanya melihat miliknya", async () => {
+    const srv = { role: "service_role" } as const, [p, p2] = [await payload(), await payload()], [r, r2] = [await submit(p), await submit(p2)];
+    expect(await as(srv, "select public.track_by_wa($1, '6281299999999')", [r.code])).toBeNull();
+    expect(Object.keys(await as<object>(srv, "select public.track_by_wa($1, '6281200000000')", [r.code]))).not.toContain("purpose");
+    const list = await as<{ code: string }[]>(srv, "select public.track_many($1)", [JSON.stringify([{ code: r2.code, hash: p2.tracking_hash }, { code: r.code, hash: "salah" }])]);
+    expect(list.map((x) => x.code)).toEqual([r2.code]);
+    expect(await as(srv, "select public.guest_profile($1, 'salah')", [r.code])).toBeNull();
+    for (const fn of ["track_many('[]')", "track_by_wa('a', 'b')", "guest_profile('a', 'b')", "withdraw_guest('a', 'b')"]) for (const who of [{ role: "anon" } as const, b2]) await expect(as(who, `select public.${fn}`)).rejects.toThrow("permission denied");
+  });
+  it("pemohon bisa membatalkan selama belum diputuskan", async () => {
+    const srv = { role: "service_role" } as const, p = await payload(), r = await submit(p);
+    const cancel = (hash: string) => as(srv, "select public.withdraw_guest($1, $2)", [r.code, hash]);
+    await expect(cancel("salah")).rejects.toThrow("TIDAK_DITEMUKAN|");
+    await cancel(p.tracking_hash);
+    await expect(review(b2, r.id)).rejects.toThrow("STATUS_BERUBAH|");
+    const p2 = await payload(), r2 = await submit(p2);
+    await review(b2, r2.id);
+    await expect(as(srv, "select public.withdraw_guest($1, $2)", [r2.code, p2.tracking_hash])).rejects.toThrow("STATUS_BERUBAH|");
+  });
+  it("nota yang sama di pengajuan lain menahan persetujuan sampai ada alasan", async () => {
+    const [p, p2] = [await payload(), await payload()], sama = randomUUID();
+    await q("update public.files set sha256 = $1 where id = any($2)", [sama, [p.items[0]!.receipt_file_id, p2.items[0]!.receipt_file_id]]);
+    const [r, r2] = [await submit(p), await submit(p2)];
+    expect(await as(b2, "select public.transaction_checks($1)", [r2.id])).toMatchObject({ receipts: [{ code: r.code }] });
+    await expect(review(b2, r2.id)).rejects.toThrow("NOTA_GANDA|");
+    await review(b2, r2.id, "SETUJUI", "Satu nota untuk dua pembeli");
+    await expect(as({ role: "anon" }, "select public.transaction_checks($1)", [r.id])).rejects.toThrow("permission denied");
+  });
+  it("menandai tim yang anggarannya bakal terlampaui", async () => {
+    await as(b2, "select public.set_budget('magang', 10000, 'Anggaran uji kecil')");
+    const r = await submit(await payload({ total: 25_000, teams: ["magang"] }));
+    const c = await as<{ over_budget: { over: number }[] }>(b2, "select public.transaction_checks($1)", [r.id]);
+    expect(c.over_budget[0]!.over).toBeGreaterThanOrEqual(15_000);
   });
   it("revisi menyimpan versi lama, menghitung ulang alokasi, dan tidak mengulang tenggat", async () => {
     const p = await payload({ date: "2026-01-10", teams: ["fw", "rp"] });
@@ -142,6 +176,8 @@ describe("pelacakan dan revisi", () => {
     const [s] = await q<{ id: string }>("select id from public.upload_sessions where transaction_id = $1", [r.id]);
     const next = { ...p, upload_session_id: s!.id, idempotency_key: randomUUID(), items: [{ ...p.items[0]!, unit_price: 90_001 }], recipient: { bank: "Bank Uji", name: "Nama Uji" } };
     const revise = () => as<Receipt>({ role: "service_role" }, "select public.revise_guest($1)", [JSON.stringify(next)]);
+    const other = { ...next, recipient: { bank: "Bank Lain", name: "Nama Uji" } };
+    await expect(as({ role: "service_role" }, "select public.revise_guest($1)", [JSON.stringify(other)])).rejects.toThrow("REKENING_WAJIB|");
     expect(await revise()).toMatchObject({ version: 2, total: 90_001, is_late: false, review_status: "MENUNGGU" });
     expect((await revise()).version).toBe(2); // retry setelah timeout
     expect(await q("select version from public.transaction_versions where transaction_id = $1 order by 1", [r.id])).toEqual([{ version: 1 }, { version: 2 }]);

@@ -56,7 +56,23 @@ export function normalizeWa(input: string): string | null {
 export function whatsappMessage(p: { name: string; code: string; teams: string[]; purchaseDate: string; total: number; itemCount: number }) {
   return `Halo Bendahara APTRG, saya ${p.name} mengajukan reimburse ${p.code} untuk ${p.teams.join(", ")} pada ${tanggal(p.purchaseDate)}. Total ${rupiah(p.total)} untuk ${p.itemCount} jenis barang. Mohon dicek di dashboard. Terima kasih.`;
 }
+/** Link status pribadi. Token ada di fragmen (#), jadi tidak ikut terkirim ke server atau log saat halaman dibuka. */
+export const statusLink = (origin: string, code: string, token: string) => `${origin}/status#${code}.${token}`;
+/** Kabar untuk pemohon sesuai keadaan pengajuannya. */
+export function newsMessage(p: { name: string; code: string; total: number; review: string; payment: string; reason: string | null; paidOn: string | null; link: string }) {
+  const isi = p.payment === "DIBAYAR" ? `sudah dibayar${p.paidOn ? ` pada ${tanggal(p.paidOn)}` : ""}. Silakan cek rekeningmu.`
+    : p.review === "PERLU_REVISI" ? `perlu diperbaiki. Catatan bendahara: ${p.reason ?? "-"} Buka link di bawah lalu tekan Perbaiki pengajuan.`
+    : p.review === "DITOLAK" ? `tidak bisa disetujui. Alasan: ${p.reason ?? "-"}`
+    : p.review === "DISETUJUI" ? "sudah disetujui dan sedang menunggu pembayaran."
+    : "sudah masuk dan sedang ditinjau.";
+  return `Halo ${p.name}, reimburse ${p.code} sebesar ${rupiah(p.total)} ${isi}\n\nCek status: ${p.link}`;
+}
 export const whatsappUrl = (phone: string, text: string) => `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+
+export type Status = {
+  code: string; purpose?: string; total: number; is_late: boolean; submitted_at: string; updated_at: string; review_status: string; payment_status: string; reason: string | null; paid_on: string | null;
+};
+export type SavedProfile = { code: string; buyer_name: string; contact_wa: string | null; team_ids: string[]; bank: string; name: string; last4: string };
 
 export type Tone = "netral" | "tunggu" | "baik" | "buruk" | "info";
 export const REVIEW: Record<string, { label: string; tone: Tone }> = {
@@ -96,7 +112,7 @@ export const ACTION: Record<string, string> = {
   DIAJUKAN: "Diajukan", DIREVISI: "Direvisi pemohon", DISETUJUI: "Disetujui", PERLU_REVISI: "Diminta revisi", DITOLAK: "Ditolak",
   KEPUTUSAN_TERLAMBAT: "Keputusan keterlambatan", MULAI_BAYAR: "Pembayaran diambil", LEPAS_BAYAR: "Pembayaran dilepas", DIBAYAR: "Dibayar",
   PERLU_REKONSILIASI: "Masuk rekonsiliasi", REKONSILIASI_TERIMA: "Pembayaran diterima", REKONSILIASI_BATALKAN: "Pembayaran dibatalkan",
-  PEMBAYARAN_DIBALIK: "Jurnal pembalik dibuat", LIHAT_REKENING: "Nomor rekening dibuka",
+  PEMBAYARAN_DIBALIK: "Jurnal pembalik dibuat", LIHAT_REKENING: "Nomor rekening dibuka", DIBATALKAN_PEMOHON: "Dibatalkan pemohon", KABAR_DISIAPKAN: "Kabar ke pemohon disiapkan",
 };
 
 /** Sel CSV aman: kutip ganda di-escape dan awalan formula dinetralkan. */

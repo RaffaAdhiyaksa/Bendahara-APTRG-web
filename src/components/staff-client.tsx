@@ -48,7 +48,7 @@ export function StaffProvider({ mfa, children }: { mfa: string; children: ReactN
 type Value = string | number | boolean | undefined;
 export type FieldDef = {
   name: string; label: string; type?: "text" | "textarea" | "money" | "number" | "date" | "select" | "checkbox"; value?: Value; hint?: string; optional?: boolean; max?: string;
-  options?: { value: string; label: string }[];
+  options?: { value: string; label: string }[]; /** Kalimat siap pakai untuk textarea; tetap bisa diubah. */ templates?: string[];
 };
 /** Tombol yang membuka dialog, menjalankan satu tindakan bendahara, lalu memuat ulang data halaman. */
 export function ActionDialog({ action, label, title, description, fields = [], args = {}, wrap, withId, submit = "Simpan", variant = "garis", className, icon }: {
@@ -90,7 +90,9 @@ export function ActionDialog({ action, label, title, description, fields = [], a
             return (
               <Field key={f.name} label={f.label} id={fid} error={error} hint={f.hint} optional={f.optional}>
                 {f.type === "money" ? <MoneyInput {...common} value={values[f.name] as number | undefined} onChange={set} />
-                  : f.type === "textarea" ? <textarea rows={3} className="control" {...common} value={String(values[f.name] ?? "")} onChange={(e) => set(e.target.value)} />
+                  : f.type === "textarea" ? <>
+                    {f.templates && <div className="mb-2 flex flex-wrap gap-2">{f.templates.map((t) => <button key={t} type="button" onClick={() => { const now = String(values[f.name] ?? "").trim(); if (!now.includes(t)) set(now ? `${now} ${t}` : t); }} className="min-h-11 rounded-full border border-edge px-3.5 text-left text-sm hover:border-ink">{t}</button>)}</div>}
+                    <textarea rows={3} className="control" {...common} value={String(values[f.name] ?? "")} onChange={(e) => set(e.target.value)} /></>
                   : f.type === "select" ? <select className="control" {...common} value={String(values[f.name] ?? "")} onChange={(e) => set(e.target.value)}>{f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
                   : f.type === "number" ? <input type="number" className="control tabular" {...common} value={values[f.name] === undefined ? "" : Number(values[f.name])} onChange={(e) => set(e.target.value === "" ? undefined : Number(e.target.value))} />
                   : <input type={f.type ?? "text"} max={f.max} className="control" {...common} value={String(values[f.name] ?? "")} onChange={(e) => set(e.target.value)} />}

@@ -35,7 +35,7 @@ test("reimburse: ajukan, revisi, setujui, bayar, lalu pemohon melihat Dibayar", 
   await expect(dialog).toContainText(rp(harga + 2500));
   await expect(dialog).not.toContainText("0012345678");
   await dialog.getByRole("button", { name: /Kirim/ }).click();
-  const kode = (await page.getByTestId("kode").textContent())!, token = (await page.getByTestId("token").textContent())!;
+  const kode = (await page.getByTestId("kode").textContent())!, link = /https?:\S+/.exec(new URL((await page.getByTestId("simpan-link").getAttribute("href"))!).searchParams.get("text")!)![0];
   expect(kode).toMatch(/^RB-2627-\d{4}$/);
   await sehat(page, "tanda terima");
 
@@ -49,12 +49,34 @@ test("reimburse: ajukan, revisi, setujui, bayar, lalu pemohon melihat Dibayar", 
   await b2.getByRole("dialog").getByLabel("Alasan untuk pemohon").fill("Jumlah baut belum sesuai nota");
   await b2.getByRole("button", { name: "Kirim permintaan" }).click();
   await expect(b2.getByText("Jumlah baut belum sesuai nota").first()).toBeVisible();
+  // Kabar ke pemohon: WhatsApp terbuka dengan link yang sama.
+  await b2.context().route("https://wa.me/**", (r) => r.fulfill({ body: "WhatsApp" }));
+  const [chat] = await Promise.all([b2.waitForEvent("popup"), b2.getByRole("button", { name: "Kabari lewat WhatsApp" }).click()]);
+  await chat.waitForURL(/wa\.me/);
+  expect(new URL(chat.url()).searchParams.get("text")).toContain(link);
+  await chat.close();
+  await expect(b2.getByText(/Pesan sudah disiapkan/)).toBeVisible();
+  await sehat(b2, "kabari pemohon");
+
+  // HP lain: tidak tahu apa-apa sampai link dibuka, lalu mengingatnya tanpa token di alamat.
+  const lain = await (await browser.newContext({ viewport: page.viewportSize() })).newPage();
+  await lain.goto("/status");
+  await expect(lain.getByText(kode)).toHaveCount(0);
+  await lain.goto(link);
+  await expect(lain.getByRole("button", { name: "Perbaiki pengajuan" })).toBeVisible();
+  expect(lain.url()).not.toContain("#");
+  await lain.getByRole("button", { name: "Lupakan perangkat ini" }).click();
+  await expect(lain.getByText(kode)).toHaveCount(0);
+  await lain.getByLabel("Kode pengajuan").fill(kode);
+  await lain.getByLabel("Nomor WhatsApp").fill("0812 0000 0000");
+  await lain.getByRole("button", { name: "Cek status" }).click();
+  await expect(lain.getByRole("status")).toContainText("Perlu diperbaiki");
+  await expect(lain.getByRole("button", { name: "Perbaiki pengajuan" })).toHaveCount(0);
+  await lain.context().close();
 
   const cek = async () => {
     await page.goto("/status");
-    await page.getByLabel("Kode pengajuan").fill(kode);
-    await page.getByLabel("Token pelacakan").fill(token);
-    await page.getByRole("button", { name: "Cek status" }).click();
+    await expect(page.getByText(kode)).toBeVisible();
   };
   await cek();
   await expect(page.getByText("Jumlah baut belum sesuai nota")).toBeVisible();
@@ -89,8 +111,14 @@ test("reimburse: ajukan, revisi, setujui, bayar, lalu pemohon melihat Dibayar", 
   await expect(b1.getByRole("button", { name: "Proses pembayaran" })).toHaveCount(0);
 
   await cek();
-  await expect(page.getByRole("status").getByText("Dibayar", { exact: true })).toBeVisible();
-  await expect(page.getByRole("status")).toContainText(rp(total));
+  await expect(page.getByRole("heading", { name: "Dibayar", exact: true })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: kode })).toContainText(rp(total));
+
+  // Pengajuan berikutnya sudah terisi, tanpa nomor rekening penuh.
+  await page.goto("/");
+  await expect(page.getByLabel("Nama pembeli")).toHaveValue(`Uji ${info.project.name}`);
+  expect(await page.content()).not.toContain("0012345678");
+  await sehat(page, "form terisi");
 });
 
 test("langsung: bendahara mencatat pembelian, muncul di riwayat sekali", async ({ page, browser }, info) => {

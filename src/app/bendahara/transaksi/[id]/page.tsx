@@ -2,12 +2,14 @@ import { ExternalLink, FileText } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { NotifyButton } from "@/components/notify";
 import { PaymentPanel } from "@/components/payment";
 import { ActionDialog } from "@/components/staff-client";
 import { StatusBadges } from "@/components/transactions";
-import { Badge, Card, Notice, PageTitle } from "@/components/ui";
+import { Badge, buttonClass, Card, Notice, PageTitle } from "@/components/ui";
 import { ACTION, FILE_KIND, ISSUE, KIND, rupiah, SYNC, tanggal, waktu } from "@/lib/domain";
 import { uuid } from "@/lib/schema";
+import type { ListResult } from "@/server/filters";
 import { must } from "@/server/http";
 import { requireStaffPage } from "@/server/staff";
 import { serviceClient, sessionClient } from "@/server/supabase";
@@ -24,6 +26,8 @@ type Tx = {
   versions: { version: number; at: string; snapshot: { total: number; purchase_date: string; purpose: string; recipient_bank: string; recipient_last4: string; items: Item[] } }[];
   timeline: { at: string; actor: string; action: string; detail: Record<string, unknown> }[]; sync: { status: string; synced_at: string | null; error: string | null } | null;
 };
+type Checks = { receipts: { id: string; code: string; buyer_name: string }[]; over_budget: { team: string; over: number }[] };
+const FIX = ["Foto nota tidak terbaca, foto ulang.", "Harga atau jumlah barang tidak sama dengan nota.", "Screenshot ACC kapten belum jelas.", "Tim yang dipilih belum sesuai."];
 const PAY: Record<string, string> = { TERKONFIRMASI: "Terkonfirmasi", PERLU_REKONSILIASI: "Perlu rekonsiliasi", DIBATALKAN: "Dibatalkan", DIBALIK: "Dibalik" };
 /** Tautan resmi dari rumus kolom I di DASHBOARD_PEMBAYARAN_B1 (dibaca 22 Desember 2026). */
 const formB1 = (t: Tx) => `https://docs.google.com/forms/d/e/1FAIpQLSeGxxtdfeiCJ52mG4fqAk-15dFK_1gL9lDBnGbX--3wl4jdog/viewform?${new URLSearchParams({ usp: "pp_url", "entry.735658453": t.code, "entry.554772738": t.buyer_name, "entry.664283681": String(t.total) })}`;
@@ -32,14 +36,21 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const staff = await requireStaffPage();
   const id = uuid.safeParse((await params).id);
   if (!id.success) notFound();
-  const [t, settings]: [Tx | null, { form_b1_enabled: boolean }] = await Promise.all([
-    must((await sessionClient()).rpc("get_transaction", { p_id: id.data })), must(serviceClient().from("settings").select("form_b1_enabled").single()),
+  const db = await sessionClient(), queue = staff.permissions.includes("tinjau") ? "tinjau" : "bayar";
+  const [t, checks, waiting, settings]: [Tx | null, Checks, ListResult, { form_b1_enabled: boolean }] = await Promise.all([
+    must(db.rpc("get_transaction", { p_id: id.data })), must(db.rpc("transaction_checks", { p_id: id.data })), must(db.rpc("list_transactions", { p: { queue, size: 2 } })), must(serviceClient().from("settings").select("form_b1_enabled").single()),
   ]);
   if (!t) notFound();
   const can = (p: string) => staff.permissions.includes(p);
   const fileNo = new Map(t.files.filter((f) => f.kind === "NOTA").map((f, i) => [f.id, i + 1]));
   const args = { p_id: t.id, p_version: t.version };
-  const reason = [{ name: "p_reason", label: "Alasan untuk pemohon", type: "textarea" as const }];
+  const reason = [{ name: "p_reason", label: "Alasan untuk pemohon", type: "textarea" as const }], fix = [{ ...reason[0]!, templates: FIX }];
+  const twin = checks.receipts.length > 0, next = waiting.rows.find((r) => r.id !== t.id), left = waiting.count - (waiting.rows.some((r) => r.id === t.id) ? 1 : 0);
+  // Kabar terakhir masih berlaku bila belum ada keputusan atau pembayaran baru sesudahnya. Lini masa terurut dari yang terbaru.
+  const EVENTS = ["KABAR_DISIAPKAN", "DISETUJUI", "PERLU_REVISI", "DITOLAK", "DIBAYAR", "REKONSILIASI_TERIMA", "PEMBAYARAN_DIBALIK", "DIREVISI", "DIAJUKAN"];
+  const latest = t.timeline.find((l) => EVENTS.includes(l.action)), told = latest?.action === "KABAR_DISIAPKAN" ? latest : null;
+  const news = t.payment_status === "DIBAYAR" || ["PERLU_REVISI", "DITOLAK"].includes(t.review_status);
+  const newAccount = t.timeline.some((l) => l.action === "DIREVISI" && l.detail.rekening_diganti === true);
   const openReview = t.kind === "REIMBURSE" && t.review_status === "MENUNGGU";
   const undoable = t.kind === "REIMBURSE" && t.review_status === "DISETUJUI" && t.payment_status === "BELUM_DIBAYAR";
   const mine = t.payment_status === "DIPROSES" && t.claimed_by === staff.id;
@@ -88,17 +99,20 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           </Card>
         </div>
 
-        <div className="order-1 space-y-5 lg:sticky lg:top-6 lg:order-2">
+        <div className="order-1 min-w-0 space-y-5 lg:sticky lg:top-6 lg:order-2">
           <Card>
             <p className="text-sm text-body">Total {t.kind === "REIMBURSE" ? "yang diajukan" : "pembelian"}</p>
             <p className="tabular font-display text-3xl font-bold">{rupiah(t.total)}</p>
             {t.review_reason && <div className="mt-4"><Notice tone="tunggu" title="Catatan peninjau">{t.review_reason}</Notice></div>}
             {t.similar.length > 0 && <div className="mt-4"><Notice tone="tunggu" title="Mungkin ganda">Nominalnya sama dengan {t.similar.map((s, i) => <span key={s.id}>{i > 0 && ", "}<Link href={`/bendahara/transaksi/${s.id}`} className="font-semibold underline underline-offset-4">{s.code}</Link> ({s.buyer_name})</span>)}. Cek dulu sebelum menyetujui.</Notice></div>}
+            {twin && <div className="mt-4"><Notice tone="buruk" title="Nota yang sama sudah dipakai">Berkas notanya persis sama dengan {checks.receipts.map((s, i) => <span key={s.id}>{i > 0 && ", "}<Link href={`/bendahara/transaksi/${s.id}`} className="font-semibold underline underline-offset-4">{s.code}</Link> ({s.buyer_name})</span>)}.</Notice></div>}
+            {newAccount && t.payment_status !== "DIBAYAR" && <div className="mt-4"><Notice tone="tunggu" title="Nomor rekening diganti saat revisi">Pastikan ke pembeli lewat WhatsApp bahwa rekening •••• {t.recipient_last4} memang miliknya.</Notice></div>}
+            {checks.over_budget.length > 0 && <div className="mt-4"><Notice tone="tunggu" title="Melewati anggaran bila disetujui"><ul>{checks.over_budget.map((b) => <li key={b.team} className="tabular">{b.team} lewat {rupiah(b.over)}</li>)}</ul></Notice></div>}
             {openReview && !can("tinjau") && <p className="mt-4 text-sm text-body">Menunggu ditinjau oleh bendahara yang berwenang.</p>}
             {openReview && can("tinjau") && (
               <div className="mt-5 grid gap-2">
-                <ActionDialog action="review" label="Setujui" title={`Setujui ${rupiah(t.total)}?`} description="Pengajuan masuk antrean pembayaran. Kas belum berkurang sampai transfer dicatat." args={{ ...args, p_decision: "SETUJUI" }} submit="Setujui" variant="utama" className="w-full" />
-                <ActionDialog action="review" label="Minta revisi" title="Minta revisi" description="Pemohon melihat alasan ini di halaman Cek Status." args={{ ...args, p_decision: "MINTA_REVISI" }} fields={reason} submit="Kirim permintaan" className="w-full" />
+                <ActionDialog action="review" label="Setujui" title={`Setujui ${rupiah(t.total)}?`} description="Pengajuan masuk antrean pembayaran. Kas belum berkurang sampai transfer dicatat." args={{ ...args, p_decision: "SETUJUI" }} fields={twin ? [{ name: "p_reason", label: "Kenapa nota yang sama boleh dipakai?", type: "textarea" }] : undefined} submit="Setujui" variant="utama" className="w-full" />
+                <ActionDialog action="review" label="Minta revisi" title="Minta revisi" description="Pemohon melihat alasan ini di halaman Cek Status." args={{ ...args, p_decision: "MINTA_REVISI" }} fields={fix} submit="Kirim permintaan" className="w-full" />
                 <ActionDialog action="review" label="Tolak" title="Tolak pengajuan?" description="Pengajuan yang ditolak tidak bisa dibuka lagi." args={{ ...args, p_decision: "TOLAK" }} fields={reason} submit="Tolak" variant="bahaya" className="w-full" />
               </div>
             )}
@@ -114,6 +128,12 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             {t.payment_status === "DIPROSES" && !mine && <div className="mt-4 space-y-3"><Notice tone="info">{t.claimed_by_name} sedang memproses pembayaran ini.</Notice>
               {can("bayar") && <ActionDialog action="release" label="Ambil alih" title="Lepas dari bendahara lain?" description={`Tanyakan dulu ke ${t.claimed_by_name} dan cek mutasi bank. Transfer mungkin sudah terkirim.`} args={{ p_id: t.id }} fields={[{ name: "p_reason", label: "Alasan", type: "textarea" }]} submit="Lepas" variant="bahaya" />}</div>}
           </Card>
+          {t.kind === "REIMBURSE" && !openReview && !mine && (
+            <Card title="Kabari pemohon">
+              <p className="mb-3 text-sm text-body">{told ? `Pesan sudah disiapkan ${told.actor}, ${waktu(told.at)}.` : "Pesan dan link statusnya sudah terisi. Kamu tinggal menekan Kirim di WhatsApp."}</p>
+              <NotifyButton id={t.id} hasWa={!!t.contact_wa} primary={news && !told} />
+            </Card>
+          )}
           {mine && <Card title="Pembayaran"><PaymentPanel id={t.id} total={t.total} bank={t.recipient_bank!} holder={t.recipient_name!} last4={t.recipient_last4!} formUrl={t.payment_mode === "FORM_B1" ? formB1(t) : null} /></Card>}
           {t.payments.length > 0 && (
             <Card title="Catatan pembayaran">
@@ -131,6 +151,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 fields={[{ name: "p_reason", label: "Alasan", type: "textarea" }, ...(t.kind === "REIMBURSE" ? [{ name: "p_reopen", label: "Buka lagi untuk dibayar ulang", type: "checkbox" as const }] : [])]} submit="Balik" variant="bahaya" className="w-full" /></div>}
             </Card>
           )}
+          {next && !mine && <Link href={`/bendahara/transaksi/${next.id}`} className={buttonClass("garis", "w-full")}>Berikutnya: {next.code} ({left} {queue === "tinjau" ? "perlu ditinjau" : "siap dibayar"})</Link>}
           {t.sync && <p className="flex flex-wrap items-center gap-2 px-1 text-sm text-body"><Badge tone={SYNC[t.sync.status]!.tone}>{SYNC[t.sync.status]!.label}</Badge>{t.sync.synced_at && waktu(t.sync.synced_at)}{t.sync.error}</p>}
         </div>
       </div>

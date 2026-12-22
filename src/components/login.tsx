@@ -4,14 +4,14 @@ import { messageOf, post } from "@/lib/client";
 import { Button, Card, Field, Notice } from "./ui";
 import { Spinner } from "./uploads";
 
-export function LoginForm() {
+export function LoginForm({ next = "/bendahara" }: { next?: string }) {
   const [d, set] = useState({ username: "", password: "" });
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const run = async () => {
     setBusy(true); setError("");
-    try { await post("/api/masuk", d); location.assign("/bendahara"); } catch (e) { setError(messageOf(e)); setBusy(false); }
+    try { await post("/api/masuk", d); location.assign(next); } catch (e) { setError(messageOf(e)); setBusy(false); }
   };
   return (
     <Card>
