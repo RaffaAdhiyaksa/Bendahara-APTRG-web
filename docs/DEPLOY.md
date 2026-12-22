@@ -3,17 +3,17 @@
 ## 1. Supabase
 
 1. Buat project (region Singapura) dan simpan password database di pengelola password.
-2. Terapkan migrasi. Perintah kedua menampilkan rencananya dulu.
+2. Terapkan migrasi. Tanpa `--remote`, CLI versi ini menulis ke database lokal. Perintah kedua hanya menampilkan rencananya.
 ```powershell
 npx supabase link --project-ref REF_PROJECT
 ```
 ```powershell
-npx supabase db push --dry-run
+npx supabase db push --remote=REF_PROJECT --dry-run
 ```
 ```powershell
-npx supabase db push
+npx supabase db push --remote=REF_PROJECT
 ```
-3. Authentication: **matikan** pendaftaran baru, biarkan login email aktif, aktifkan MFA TOTP. File `supabase/config.toml` hanya berlaku lokal.
+3. Terapkan pengaturan Auth (pendaftaran ditutup, MFA TOTP aktif, password minimal 12): `npx supabase config diff --remote=REF_PROJECT`, periksa, lalu `npx supabase config push --remote=REF_PROJECT`.
 4. Jangan jalankan seed di sini. Skripnya memang menolak.
 
 ## 2. Vercel

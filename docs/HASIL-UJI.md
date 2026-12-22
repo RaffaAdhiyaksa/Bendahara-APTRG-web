@@ -20,7 +20,7 @@ Bug yang ditemukan lewat uji lalu diperbaiki: tanda terima kosong setelah kirim,
 - Kerangka payout: simulator lokal, nonaktif.
 
 ## Belum terbukti
-- Google asli, Supabase cloud, dan Vercel.
+- Google asli. Di Supabase cloud dan Vercel baru diuji halaman, unggahan, akses tamu, dan cron; alur lengkap sampai Dibayar belum.
 - HP sungguhan, Safari/iOS, Firefox, dan pembaca layar. Kamera diuji lewat atribut input, bukan kamera fisik.
 - Format CSV dari bank yang dipakai APTRG. Pengujian memakai contoh buatan.
 - Isi Google Forms, Apps Script, dan trigger lama.
