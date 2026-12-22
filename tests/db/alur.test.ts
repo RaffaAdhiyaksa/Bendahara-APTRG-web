@@ -45,16 +45,17 @@ describe("tenggat WIB", () => {
 });
 
 describe("pembagian dan total", () => {
-  it.each([[1, 1], [2, 2], [3, 3], [100_000, 3], [100_001, 2], [7, 3]])("Rp%i untuk %i tim jumlahnya tetap", async (total, n) => {
-    const r = await submit(await payload({ total, teams: ["vtol", "fw", "rp"].slice(0, n) }));
+  it.each([[1, 1], [2, 2], [3, 3], [100_000, 3], [100_001, 2], [7, 3], [1_000_003, 5]])("Rp%i untuk %i tim jumlahnya tetap", async (total, n) => {
+    const r = await submit(await payload({ total, teams: ["vtol", "fw", "rp", "lela", "magang"].slice(0, n) }));
     const a = await q<{ team_id: string; amount: number }>("select team_id, amount from public.transaction_allocations where transaction_id = $1 order by position", [r.id]);
     expect(a.reduce((s, x) => s + x.amount, 0)).toBe(total);
     expect(a.map((x) => x.team_id)).toEqual([...a.map((x) => x.team_id)].sort());
     expect(Math.max(...a.map((x) => x.amount)) - Math.min(...a.map((x) => x.amount))).toBeLessThanOrEqual(1);
     if (total === 100_000) expect(a.map((x) => x.amount)).toEqual([33_334, 33_333, 33_333]);
   });
-  it("menolak lebih dari tiga tim, tim ganda, dan tim tak dikenal", async () => {
-    for (const teams of [["fw", "rp", "vtol", "lela"], ["fw", "fw"], ["bukan-tim"], []]) await expect(submit(await payload({ teams }))).rejects.toThrow("ISIAN_TIDAK_SAH|");
+  it("menolak tim ganda, tim tak dikenal, dan total yang tidak cukup dibagi", async () => {
+    await expect(submit(await payload({ total: 3, teams: ["fw", "rp", "vtol", "lela"] }))).rejects.toThrow("ISIAN_TIDAK_SAH|");
+    for (const teams of [["fw", "fw"], ["bukan-tim"], []]) await expect(submit(await payload({ teams }))).rejects.toThrow("ISIAN_TIDAK_SAH|");
   });
   it("mengabaikan total kiriman klien dan menolak data yang tidak seimbang", async () => {
     const r = await submit({ ...(await payload({ total: 5_000 })), total: 1 });

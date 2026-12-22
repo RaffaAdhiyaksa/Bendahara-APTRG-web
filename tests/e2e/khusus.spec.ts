@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
 import { admin, auth, isiPembelian, maju, photo, sehat, unggah, wib } from "./bantu";
 
 const APP = "http://localhost:3100";
@@ -86,6 +87,53 @@ test("pengajuan kedua memakai rekening tersimpan, lalu bisa dibatalkan", async (
   await page.getByRole("button", { name: "Ya, batalkan" }).click();
   await expect(kartu.getByRole("heading", { name: "Dibatalkan" })).toBeVisible();
   await sehat(page, "status dibatalkan");
+});
+test("jumlah barang bisa dikecilkan, lebih dari tiga tim, dan bank dipilih dari dropdown", async ({ page }) => {
+  await page.goto("/");
+  await isiPembelian(page, { nama: "Uji form", kebutuhan: "Cek revisi form", tim: ["FW", "RP", "VTOL", "LELA", "UMUM"], tanggal: wib(0) });
+  await maju(page, "Lanjut");
+  const banyak = page.getByLabel("Banyak jenis barang"), baris = page.getByLabel("Nama barang");
+  await banyak.fill("6"); await banyak.blur();
+  await expect(baris).toHaveCount(6);
+  await baris.nth(0).fill("Baut uji"); await baris.nth(4).fill("Barang kelima");
+  await banyak.fill("2"); await banyak.blur();
+  await expect(baris).toHaveCount(2);
+  await expect(baris.nth(0)).toHaveValue("Baut uji");
+  await page.getByRole("button", { name: "Urungkan" }).click();
+  await expect(baris).toHaveCount(6);
+  await expect(baris.nth(4)).toHaveValue("Barang kelima");
+  await banyak.fill("0"); await banyak.blur();
+  await expect(banyak).toHaveValue("6");
+  await banyak.fill("1"); await banyak.press("Enter");
+  await expect(baris).toHaveCount(1);
+  await unggah(page, "Berkas Nota pembelian", await photo("nota.jpg"));
+  await unggah(page, "Berkas Screenshot ACC kapten", await photo("acc.jpg"));
+  await page.getByLabel("Harga satuan").fill("50000");
+  await expect(page.getByText("Dibagi ke 5 tim")).toBeVisible();
+  await maju(page, "Lanjut");
+  const bank = page.getByRole("combobox", { name: "Bank atau e-wallet" });
+  await page.getByRole("button", { name: "Buka daftar pilihan" }).click();
+  await expect(page.getByRole("option", { name: "SeaBank" })).toBeVisible();
+  await sehat(page, "dropdown bank");
+  await page.getByRole("option", { name: "SeaBank" }).click();
+  await expect(bank).toHaveValue("SeaBank");
+  await expect(page.getByRole("option")).toHaveCount(0);
+  await bank.fill("bjb"); await bank.press("ArrowDown"); await bank.press("Enter");
+  await expect(bank).toHaveValue("bank bjb");
+  await bank.fill("Bank Desa Uji");
+  await expect(page.getByText("tetap bisa dipakai")).toBeVisible();
+});
+test("Excel memakai kolom spreadsheet, tanpa rekening penuh dan tanpa rumus", async ({ browser }) => {
+  const c = await browser.newContext({ storageState: auth("b2") });
+  const { data: t } = await admin().from("transactions").select("id, purpose").eq("code", "RB-2627-0001").single();
+  await admin().from("transactions").update({ purpose: "=1+1 <uji> & lain" }).eq("id", t!.id);
+  const r = await c.request.get(`${APP}/api/bendahara/ekspor?format=xlsx&q=RB-2627-0001`);
+  await admin().from("transactions").update({ purpose: t!.purpose }).eq("id", t!.id);
+  expect(r.ok()).toBe(true);
+  const text = Object.fromEntries(Object.entries(unzipSync(await r.body())).map(([k, v]) => [k, strFromU8(v)])), all = Object.values(text).join("\n");
+  for (const s of ["Reimburse", "Langsung", "Barang", "Beban per tim"]) expect(text["xl/workbook.xml"]).toContain(`name="${s}"`);
+  for (const h of ["Cap waktu", "Kebutuhan / Tim Lomba", "Nominal Harga (Rp)", "Rekening Tujuan", "INVOICE", "RB-2627-0001", "FW, RP, VTOL", "=1+1 &lt;uji&gt; &amp; lain", "••••0012"]) expect(all).toContain(h);
+  expect(all).not.toMatch(/<f[ >]/);
 });
 test("percobaan berulang dibatasi", async ({ request }) => {
   const codes = [];

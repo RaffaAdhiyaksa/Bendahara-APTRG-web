@@ -2,7 +2,7 @@
 
 ## Alur singkat
 
-1. Anggota mengisi form di halaman depan dan mendapat **link status pribadi**. Perangkatnya juga mengingat pengajuan itu, jadi Cek Status langsung menampilkannya.
+1. Anggota mengisi form di halaman depan dan mendapat **link status pribadi**. Perangkatnya juga mengingat pengajuan itu, jadi halaman depan dan Cek Status langsung menampilkannya. Chat ke bendahara dari tanda terima membawa kode dan link status itu, jangan diteruskan ke orang lain.
 2. **Bendahara 2** membuka Pengajuan, memeriksa nota dan ACC kapten, lalu menyetujui, meminta revisi, atau menolak.
 3. **Bendahara 1** menekan Proses pembayaran, menampilkan rekening, mentransfer lewat aplikasi bank, lalu mencatat buktinya.
 4. Tekan **Kabari lewat WhatsApp** di detail transaksi. Pesan dan link statusnya sudah terisi, tinggal tekan Kirim.
@@ -30,7 +30,7 @@ Hak bisa diubah di Pengaturan. Aturannya dijaga di database, bukan hanya di tomb
 
 ## Aturan split
 
-- Satu pembelian dibebankan ke satu sampai tiga tim dan dibagi rata dalam rupiah bulat.
+- Satu pembelian boleh dibebankan ke berapa pun tim dan dibagi rata dalam rupiah bulat.
 - Sisa rupiah diberikan ke tim pertama menurut ID tim, bukan urutan klik. Contoh Rp100.000 untuk tiga tim: Rp33.334, Rp33.333, Rp33.333.
 - Pembulatan terjadi di **total transaksi**, jadi jumlah semua porsi selalu sama dengan total.
 - "TUBITAK / TECHNOFEST" adalah satu tim.
@@ -58,7 +58,17 @@ Contoh: saldo awal 1.000.000, masuk 200.000, langsung 150.000, disetujui 100.000
 
 ## Mutasi bank
 
-Unduh CSV dari internet banking, impor di Mutasi bank, cek pemetaan kolom dan pratinjau, lalu konfirmasi.
+Unduh mutasi berformat CSV dari internet banking, impor di Mutasi bank, cek pemetaan kolom dan pratinjau, lalu konfirmasi.
 Baris yang sama tidak masuk dua kali. Yang cocok persis dan hanya punya satu kandidat dicocokkan otomatis; sisanya menunggu keputusan.
 Mutasi adalah bukti pembanding dan tidak pernah menambah atau mengurangi kas. PDF dan foto belum didukung.
 Otomasi folder "Mutasi BANK" yang lama tidak disentuh.
+
+## Memindahkan data ke spreadsheet
+
+1. Buka Riwayat, pilih filter yang diperlukan, lalu tekan **Unduh Excel**.
+2. Tab `Reimburse` dan `Langsung` memakai urutan kolom yang sama dengan spreadsheet 2026/2027. Kolom tambahan (kode, status, tanggal bayar) ada di sebelah kanan. `Barang` dan `Beban per tim` berisi rinciannya.
+3. Salin barisnya ke salinan spreadsheet dulu dan cek hasil rumusnya. Cocokkan kolom Kode supaya baris yang sama tidak tersalin dua kali.
+
+Transaksi yang ditolak atau dibatalkan tidak ikut. Nomor rekening hanya tampil empat angka terakhir. Tautan nota perlu login bendahara, atau akses Drive bila berkasnya sudah tersalin ke sana.
+
+Google Form tetap jadi cadangan bila web tidak bisa dibuka. Satu pembelian cukup diajukan lewat salah satunya.

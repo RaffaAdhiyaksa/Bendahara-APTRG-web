@@ -12,17 +12,23 @@ import { type RevisionData, SubmissionForm, type Submitted, type Team } from "./
 import { Button, Card, cx, describe, Field, LateBadge, Notice, PageTitle } from "./ui";
 import { Spinner } from "./uploads";
 
-export function NewSubmission({ teams, latePolicy, saved, open }: { teams: Team[]; latePolicy: string | null; saved: SavedProfile | null; open: { active: number; revise: number } }) {
+export function NewSubmission({ teams, latePolicy, saved, mine }: { teams: Team[]; latePolicy: string | null; saved: SavedProfile | null; mine: Status[] }) {
   const [done, setDone] = useState<Submitted | null>(null);
   const [known, setKnown] = useState(saved);
+  // Yang perlu diperbaiki selalu di atas, sisanya dari yang terbaru.
+  const recent = known ? [...mine].sort((a, b) => Number(b.review_status === "PERLU_REVISI") - Number(a.review_status === "PERLU_REVISI")).slice(0, 3) : [];
   if (done) return <ReceiptView data={done} teams={teams} />;
   return (
     <>
       <PageTitle sub="Isi pembelian, lampirkan nota, lalu dana diganti setelah bendahara menyetujui.">Ajukan Reimburse</PageTitle>
-      {open.active > 0 && (
-        <Link href="/status" className={cx("mb-5 flex min-h-14 items-center justify-between gap-3 rounded-2xl border px-4 py-3 font-semibold", open.revise ? "border-primary bg-primary-light text-primary-dark" : "border-line bg-surface")}>
-          <span>{open.revise ? `${open.revise} pengajuanmu perlu diperbaiki` : `${open.active} pengajuanmu masih berjalan`}</span><ArrowRight size={18} aria-hidden className="shrink-0" />
-        </Link>
+      {recent.length > 0 && (
+        <section aria-labelledby="riwayatmu" className="mb-6 overflow-hidden rounded-2xl border border-line bg-surface">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4"><h2 id="riwayatmu" className="py-3 font-bold">Pengajuanmu</h2><Link href="/status" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-4">Lihat semua ({mine.length})</Link></div>
+          <ul className="divide-y divide-line">{recent.map((s) => { const p = progress(s), revise = s.review_status === "PERLU_REVISI"; return (
+            <li key={s.code}><Link href="/status" className={cx("flex min-h-14 items-center justify-between gap-3 px-4 py-2.5 hover:bg-canvas", revise && "bg-primary-light")}>
+              <span className="min-w-0"><span className={cx("block font-semibold", revise && "text-primary-dark")}>{p.title}</span><span className="tabular block truncate text-sm text-body">{s.code}, {s.purpose}</span></span>
+              <span className="tabular flex shrink-0 items-center gap-2 font-semibold">{rupiah(s.total)}<ArrowRight size={18} aria-hidden /></span></Link></li>); })}</ul>
+        </section>
       )}
       {/* key: mengosongkan isian berarti mulai dari form baru. */}
       <SubmissionForm key={known ? "ingat" : "kosong"} mode="baru" teams={teams} latePolicy={latePolicy} saved={known} onForget={() => { setKnown(null); void post("/api/perangkat/lupa").catch(() => { /* cookie tetap ada, bisa dihapus lagi dari Cek Status */ }); }}

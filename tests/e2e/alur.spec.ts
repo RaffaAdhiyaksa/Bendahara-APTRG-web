@@ -20,6 +20,7 @@ test("reimburse: ajukan, revisi, setujui, bayar, lalu pemohon melihat Dibayar", 
   await maju(page, "Lanjut");
   await expect(page.getByText("Unggah screenshot chat ACC kapten.")).toBeVisible();
   await unggah(page, "Berkas Screenshot ACC kapten", await photo("acc-kapten.jpg"));
+  if (info.project.name !== "1366") await expect(page.getByText("Dibagi ke 3 tim")).toBeVisible();
   await sehat(page, "langkah 2");
   await maju(page, "Lanjut");
 
@@ -37,6 +38,9 @@ test("reimburse: ajukan, revisi, setujui, bayar, lalu pemohon melihat Dibayar", 
   await dialog.getByRole("button", { name: /Kirim/ }).click();
   const kode = (await page.getByTestId("kode").textContent())!, link = /https?:\S+/.exec(new URL((await page.getByTestId("simpan-link").getAttribute("href"))!).searchParams.get("text")!)![0];
   expect(kode).toMatch(/^RB-2627-\d{4}$/);
+  // Chat ke bendahara membawa kode sekaligus link statusnya.
+  await expect(page.getByText(/Untuk bendahara:/)).toContainText(link);
+  await expect(page.getByText(/Untuk bendahara:/)).toContainText(kode);
   await sehat(page, "tanda terima");
 
   const b2 = await staffPage(browser, "b2", page);
@@ -118,6 +122,7 @@ test("reimburse: ajukan, revisi, setujui, bayar, lalu pemohon melihat Dibayar", 
   await page.goto("/");
   await expect(page.getByLabel("Nama pembeli")).toHaveValue(`Uji ${info.project.name}`);
   expect(await page.content()).not.toContain("0012345678");
+  await expect(page.getByRole("region", { name: "Pengajuanmu" })).toContainText("Dibayar");
   await sehat(page, "form terisi");
 });
 

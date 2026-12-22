@@ -10,7 +10,7 @@ import { requireStaffPage } from "@/server/staff";
 import { sessionClient } from "@/server/supabase";
 
 export const metadata: Metadata = { title: "Riwayat" };
-const query = (f: Filters, change: Partial<Record<keyof Filters, string | number | undefined>> = {}) =>
+const query = (f: Filters, change: Partial<Record<keyof Filters | "format", string | number | undefined>> = {}) =>
   new URLSearchParams(Object.entries({ ...f, page: undefined, ...change }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString();
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
@@ -25,7 +25,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const label = "mb-1 block text-sm font-semibold";
   return (
     <>
-      <PageTitle action={<a href={`/api/bendahara/ekspor?${query(f)}`} className={buttonClass("garis")} download><Download size={18} aria-hidden />Unduh CSV</a>}>Riwayat</PageTitle>
+      <PageTitle sub="Excel punya kolom yang sama dengan spreadsheet, tanpa transaksi yang ditolak atau dibatalkan." action={<div className="flex flex-wrap gap-2"><a href={`/api/bendahara/ekspor?${query(f, { format: "xlsx" })}`} className={buttonClass("garis")} download><Download size={18} aria-hidden />Unduh Excel</a><a href={`/api/bendahara/ekspor?${query(f)}`} className={buttonClass("halus")} download>CSV</a></div>}>Riwayat</PageTitle>
       <nav aria-label="Jenis riwayat" className="mb-4 inline-flex rounded-full border border-edge bg-surface p-1">
         {([[undefined, "Semua"], ["REIMBURSE", "Reimburse"], ["LANGSUNG", "Langsung"]] as const).map(([k, l]) => <Link key={l} href={`?${query(f, { kind: k })}`} aria-current={f.kind === k ? "page" : undefined} className={cx("inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold sm:px-5", f.kind === k && "bg-ink text-white")}>{l}</Link>)}
       </nav>

@@ -20,7 +20,7 @@ export const purchaseSchema = z.object({
   buyer_name: text(2, 80, "Isi nama pembeli."),
   contact_wa: z.string().refine((v) => normalizeWa(v) !== null, "Isi nomor WA, misalnya 0812 3456 7890."),
   purpose: text(3, 200, "Isi kebutuhan minimal 3 karakter."),
-  team_ids: z.array(z.string().max(40)).min(1, "Pilih minimal satu tim.").max(3, "Maksimal tiga tim.").refine((t) => new Set(t).size === t.length, "Tim tidak boleh sama."),
+  team_ids: z.array(z.string().max(40)).min(1, "Pilih minimal satu tim.").max(50, "Terlalu banyak tim.").refine((t) => new Set(t).size === t.length, "Tim tidak boleh sama."),
   purchase_date: dateString,
   late_reason: optionalText(500),
 });

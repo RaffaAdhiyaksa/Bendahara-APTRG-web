@@ -7,6 +7,7 @@ import { z } from "zod";
 import { ApiError, messageOf, post } from "@/lib/client";
 import { addDays, deadlineFor, isLate, type FileKind, rupiah, type SavedProfile, splitByTeam, subtotal, tanggal, wibDate } from "@/lib/domain";
 import { guestSubmitSchema, itemSchema, paymentSchema, purchaseSchema, recipientSchema, recordSchema, reviseSchema } from "@/lib/schema";
+import { BankInput } from "./bank";
 import { MoneyInput } from "./money";
 import { Badge, Button, Card, cx, describe, Field, Notice } from "./ui";
 import { Spinner, type Upload, UploadBox, useUploads } from "./uploads";
@@ -85,7 +86,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
   const [problem, setProblem] = useState<ApiError | null>(null);
   const [sending, setSending] = useState(false);
   const [duplicate, setDuplicate] = useState(false);
-  const [undo, setUndo] = useState<{ index: number; item: FormValues["items"][number] } | null>(null);
+  const [undo, setUndo] = useState<{ index: number; items: FormValues["items"] } | null>(null);
   const [showAccount, setShowAccount] = useState(false);
   const uploads = useUploads(mode, start.files);
   const key = useRef("");
@@ -193,11 +194,16 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
     }
   };
 
+  const removeRows = (index: number, count = 1) => {
+    setUndo({ index, items: getValues("items").slice(index, index + count) });
+    items.remove(Array.from({ length: count }, (_, k) => index + k));
+  };
   const setRows = (n: number) => {
     const now = getValues("items");
     if (n > now.length) items.append(Array.from({ length: Math.min(n, 50) - now.length }, () => ({ ...emptyItem, receipt_file_id: notas.length === 1 ? notas[0]!.id : "" })), { shouldFocus: false });
+    // Angka dikecilkan: baris paling bawah dihapus, dan masih bisa diurungkan.
+    if (n >= 1 && n < now.length) removeRows(n, now.length - Math.floor(n));
   };
-  const removeRow = (index: number) => { setUndo({ index, item: getValues(`items.${index}`) }); items.remove(index); };
   const titles = ["Pembelian", "Barang dan bukti", kind === "LANGSUNG" ? "Pembayaran dan konfirmasi" : "Tujuan dan konfirmasi"];
   const last = step === 2;
   const main = (
@@ -251,13 +257,13 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
               <Controller control={control} name="team_ids" render={({ field }) => (
                 <fieldset aria-describedby={msg("team_ids") ? "team_ids-error" : undefined}>
                   <legend className="text-sm font-semibold">Tim atau divisi</legend>
-                  <p className="mb-2.5 mt-0.5 text-sm text-body">Pilih satu sampai tiga. Biaya dibagi rata.</p>
+                  <p className="mb-2.5 mt-0.5 text-sm text-body">Pilih semua tim yang ikut memakai. Biaya dibagi rata.</p>
                   <div className="flex flex-wrap gap-2">
                     {teams.map((t, n) => {
-                      const on = field.value.includes(t.id), off = !on && field.value.length >= 3;
+                      const on = field.value.includes(t.id);
                       return (
-                        <label key={t.id} className={cx("inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors", on ? "border-ink bg-ink text-white" : "border-edge bg-surface", off ? "cursor-not-allowed opacity-45" : "cursor-pointer")}>
-                          <input ref={n === 0 ? field.ref : undefined} type="checkbox" className="h-4 w-4 accent-primary" checked={on} disabled={off} onBlur={field.onBlur}
+                        <label key={t.id} className={cx("inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors", on ? "border-ink bg-ink text-white" : "border-edge bg-surface")}>
+                          <input ref={n === 0 ? field.ref : undefined} type="checkbox" className="h-4 w-4 accent-primary" checked={on} onBlur={field.onBlur}
                             onChange={() => field.onChange(on ? field.value.filter((x) => x !== t.id) : [...field.value, t.id])} />{t.name}
                         </label>
                       );
@@ -291,8 +297,8 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                 <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                   <h3 className="font-bold">Daftar barang</h3>
                   <label className="flex items-center gap-2 text-sm font-semibold">Banyak jenis barang
-                    <input type="number" min={items.fields.length} max={50} inputMode="numeric" className="control tabular w-20" key={items.fields.length} defaultValue={items.fields.length}
-                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setRows(Number(e.currentTarget.value)); } }} onBlur={(e) => setRows(Number(e.currentTarget.value))} />
+                    <input type="number" min={1} max={50} inputMode="numeric" className="control tabular w-20" key={items.fields.length} defaultValue={items.fields.length}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} onBlur={(e) => { const n = Math.floor(Number(e.currentTarget.value)); if (n >= 1 && n <= 50) setRows(n); else e.currentTarget.value = String(items.fields.length); }} />
                   </label>
                 </div>
                 <ul className="space-y-3">
@@ -304,7 +310,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                           <p className="font-semibold">Barang {n + 1}</p>
                           <div className="flex">
                             <button type="button" aria-label={`Duplikasi barang ${n + 1}`} disabled={items.fields.length >= 50} onClick={() => items.insert(n + 1, { ...getValues(p) }, { shouldFocus: false })} className="grid h-11 w-11 place-items-center rounded-full hover:bg-black/5"><Copy size={18} aria-hidden /></button>
-                            {items.fields.length > 1 && <button type="button" aria-label={`Hapus barang ${n + 1}`} onClick={() => removeRow(n)} className="grid h-11 w-11 place-items-center rounded-full text-primary-dark hover:bg-primary-light"><Trash2 size={18} aria-hidden /></button>}
+                            {items.fields.length > 1 && <button type="button" aria-label={`Hapus barang ${n + 1}`} onClick={() => removeRows(n)} className="grid h-11 w-11 place-items-center rounded-full text-primary-dark hover:bg-primary-light"><Trash2 size={18} aria-hidden /></button>}
                           </div>
                         </div>
                         <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
@@ -329,9 +335,15 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                 <datalist id="satuan">{["pcs", "meter", "set", "pack", "kg", "liter", "lembar", "roll"].map((s) => <option key={s} value={s} />)}</datalist>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <Button variant="garis" disabled={items.fields.length >= 50} onClick={() => setRows(items.fields.length + 1)}><Plus size={18} aria-hidden />Tambah barang</Button>
-                  {undo && <p role="status" className="masuk text-sm text-body">{undo.item.name || "Barang"} dihapus. <button type="button" className="min-h-11 font-semibold text-ink underline underline-offset-4" onClick={() => { items.insert(undo.index, undo.item, { shouldFocus: false }); setUndo(null); }}>Urungkan</button></p>}
+                  {undo && <p role="status" className="masuk text-sm text-body">{undo.items.length > 1 ? `${undo.items.length} barang terakhir` : undo.items[0]!.name || "Barang"} dihapus. <button type="button" className="min-h-11 font-semibold text-ink underline underline-offset-4" onClick={() => { items.insert(undo.index, undo.items, { shouldFocus: false }); setUndo(null); }}>Urungkan</button></p>}
                 </div>
               </div>
+              {split.length > 1 && total > 0 && (
+                <div className="rounded-xl bg-canvas p-4 text-sm lg:hidden">
+                  <p className="tabular mb-2 flex justify-between gap-3 font-semibold"><span>Dibagi ke {split.length} tim</span><span>{rupiah(total)}</span></p>
+                  <ul className="space-y-1.5">{split.map((s) => <li key={s.teamId} className="flex justify-between gap-3"><span className="text-body">{teamName(s.teamId)}</span><span className="tabular">{rupiah(s.amount)}</span></li>)}</ul>
+                </div>
+              )}
               {kind === "REIMBURSE" && <UploadBox uploads={uploads} kind="ACC_KAPTEN" title="Screenshot ACC kapten" error={fileErrors.acc} hint="Tangkapan layar chat yang menunjukkan kapten menyetujui pembelian." />}
               <UploadBox uploads={uploads} kind="INVOICE" max={5} title="Invoice tambahan (opsional)" hint="Lampirkan bila toko memberi invoice terpisah." />
             </div>
@@ -342,13 +354,12 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
               {kind === "REIMBURSE" ? (
                 <div className="space-y-5">
                   <div className="grid gap-5 sm:grid-cols-2">
-                    <Field label="Bank atau e-wallet" id="recipient.bank" error={msg("recipient.bank")}><input list="bank" className="control" {...describe("recipient.bank", msg("recipient.bank"))} {...register("recipient.bank")} /></Field>
+                    <Field label="Bank atau e-wallet" id="recipient.bank" error={msg("recipient.bank")}><Controller control={control} name="recipient.bank" render={({ field }) => <BankInput {...describe("recipient.bank", msg("recipient.bank"))} value={field.value} onChange={field.onChange} onBlur={field.onBlur} inputRef={field.ref} name={field.name} />} /></Field>
                     <Field label="Nomor rekening" id="recipient.account" error={msg("recipient.account")} hint={known ? `Kosongkan untuk tetap memakai •••• ${known.last4}.` : undefined}>
                       <input inputMode="numeric" autoComplete="off" className="control tabular" {...describe("recipient.account", msg("recipient.account"), !!known)} {...register("recipient.account")} />
                     </Field>
                   </div>
                   <Field label="Nama pemilik rekening" id="recipient.name" error={msg("recipient.name")}><input className="control" autoComplete="off" {...describe("recipient.name", msg("recipient.name"))} {...register("recipient.name")} /></Field>
-                  <datalist id="bank">{["BCA", "BNI", "BRI", "Mandiri", "BSI", "CIMB Niaga", "Jago", "SeaBank", "DANA", "GoPay", "OVO", "ShopeePay"].map((s) => <option key={s} value={s} />)}</datalist>
                 </div>
               ) : (
                 <div className="space-y-5">
