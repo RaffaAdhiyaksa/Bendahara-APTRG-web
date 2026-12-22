@@ -1,0 +1,54 @@
+{
+  "name": "aptrg-finance",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:db": "vitest run --project db",
+    "test:supabase": "vitest run --project supabase",
+    "test:e2e": "playwright test",
+    "db:start": "supabase start -x studio,realtime,edge-runtime,logflare,vector,imgproxy,postgres-meta,mailpit",
+    "db:reset": "supabase db reset",
+    "db:stop": "supabase stop",
+    "seed:lokal": "node --env-file=.env.local scripts/seed-lokal.mjs",
+    "akun:undang": "node --env-file=.env.local scripts/undang-akun.mjs"
+  },
+  "dependencies": {
+    "@hookform/resolvers": "^7.0.25",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.121.0",
+    "lucide-react": "^1.95.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-hook-form": "^7.94.0",
+    "server-only": "^0.0.1",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
+    "pg": "^8.23.1",
+    "supabase": "^3.7.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

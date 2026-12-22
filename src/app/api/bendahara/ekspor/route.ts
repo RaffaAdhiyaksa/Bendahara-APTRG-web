@@ -1,0 +1,20 @@
+import { csvCell, KIND, PAYMENT, REVIEW, wibDate } from "@/lib/domain";
+import { filterSchema, type ListResult } from "@/server/filters";
+import { failure, must } from "@/server/http";
+import { requireStaff } from "@/server/staff";
+import { serviceClient, sessionClient } from "@/server/supabase";
+
+/** CSV sesuai filter. Rekening tidak ikut sama sekali; pemisah titik koma untuk Excel id-ID. */
+export async function GET(req: Request) {
+  try {
+    const staff = await requireStaff();
+    const f = filterSchema.parse(Object.fromEntries(new URL(req.url).searchParams));
+    const list: ListResult = await must((await sessionClient()).rpc("list_transactions", { p: { ...f, page: 1, size: 5000 } }));
+    const head = ["Kode", "Jenis", "Pembeli", "Kebutuhan", "Tim", "Tanggal beli", "Tanggal pengajuan", "Tanggal bayar", "Terlambat", "Total transaksi", f.team ? "Porsi tim" : "Nominal", "Status tinjau", "Status bayar"];
+    const lines = list.rows.map((r) => [r.code, KIND[r.kind], r.buyer_name, r.purpose, r.teams, r.purchase_date, wibDate(new Date(r.first_submitted_at)), r.paid_on, r.is_late ? "Ya" : "Tidak", r.total, r.amount, REVIEW[r.review_status]?.label, PAYMENT[r.payment_status]?.label]);
+    await serviceClient().rpc("log_event", { p_action: "EKSPOR_CSV", p_entity: "akun", p_id: staff.id, p_detail: { baris: lines.length }, p_actor: staff.id });
+    return new Response(`\uFEFF${[head, ...lines].map((l) => l.map(csvCell).join(";")).join("\r\n")}`, {
+      headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="aptrg-riwayat-${wibDate()}.csv"`, "cache-control": "no-store" },
+    });
+  } catch (e) { return failure(e); }
+}

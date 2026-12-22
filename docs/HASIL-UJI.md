@@ -1,0 +1,26 @@
+# Hasil uji
+
+22 Desember 2026, Windows 11, database lokal yang dibangun ulang dari migrasi, build produksi.
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| ESLint, TypeScript strict, build | Lulus |
+| Unit | 20 dari 20 |
+| Aturan database di Postgres asli | 34 dari 34 |
+| Sinkronisasi: Supabase lokal asli, Google tiruan | 6 dari 6 |
+| E2E di Chrome | 25 dari 25 |
+| Cadangan lalu pemulihan ke database lain | Jumlah transaksi, berkas, akun, dan kas sama |
+
+E2E mencakup dua alur penuh di 360, 390, 768, dan 1366 px: tanpa geser mendatar, pemeriksaan otomatis WCAG A/AA di setiap halaman, keyboard, input kamera, koneksi lambat, unggahan putus, respons hilang, akses tamu, lintas situs, undangan, MFA, dan impor mutasi.
+
+Bug yang ditemukan lewat uji lalu diperbaiki: tanda terima kosong setelah kirim, tabel melebar di 768 px, Enter tidak melanjutkan form, area sentuh logo terlalu kecil, dan akun ber-MFA tidak bisa memulihkan password.
+
+## Disimulasikan
+- Google Sheets, Drive, dan Form_Bendahara1: tiruan di memori.
+- Kerangka payout: simulator lokal, nonaktif.
+
+## Belum terbukti
+- Google asli, Supabase cloud, dan Vercel.
+- HP sungguhan, Safari/iOS, Firefox, dan pembaca layar. Kamera diuji lewat atribut input, bukan kamera fisik.
+- Format CSV dari bank yang dipakai APTRG. Pengujian memakai contoh buatan.
+- Isi Google Forms, Apps Script, dan trigger lama.

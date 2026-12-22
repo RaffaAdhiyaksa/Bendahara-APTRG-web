@@ -1,0 +1,16 @@
+import { after } from "next/server";
+import { guestSubmitSchema } from "@/lib/schema";
+import { syncQuietly } from "@/server/google/sync";
+import { clientKey, mutation, rateLimit } from "@/server/http";
+import { submitGuest } from "@/server/submissions";
+import { requireSession } from "@/server/uploads";
+
+export const maxDuration = 60;
+export const POST = mutation(async (raw, req) => {
+  await rateLimit("kirim", clientKey(req), 20, 3600);
+  const data = guestSubmitSchema.parse(raw);
+  const session = await requireSession("baru");
+  const result = await submitGuest(data, session.id);
+  after(syncQuietly);
+  return result;
+});

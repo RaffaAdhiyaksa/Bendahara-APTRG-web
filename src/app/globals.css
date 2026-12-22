@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+/* Token dari website utama APTRG (WEBSITE-APTRG/tailwind.config.js). Ubah tema di sini saja. */
+@theme {
+  --color-primary: #c1121f;
+  --color-primary-dark: #8e0d17;
+  --color-primary-light: #f7e4e6;
+  --color-ink: #111111;
+  --color-body: #4b4b4b;
+  --color-line: #e5e5e5;
+  --color-edge: #8a8a8a;
+  --color-surface: #ffffff;
+  --color-canvas: #f7f7f7;
+  --color-wait: #7a4300;
+  --color-wait-bg: #fdf1dc;
+  --color-good: #0a5f34;
+  --color-good-bg: #e5f4ec;
+  --color-info: #1c4b8a;
+  --color-info-bg: #e8effa;
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-grotesk), var(--font-jakarta), ui-sans-serif, sans-serif;
+  --default-transition-duration: 180ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; scroll-padding: 6rem 0 8rem; }
+  body { @apply bg-canvas text-ink font-sans antialiased; -webkit-tap-highlight-color: transparent; }
+  h1, h2, h3 { @apply font-display; letter-spacing: -0.02em; text-wrap: balance; }
+  a, button, label, summary { touch-action: manipulation; }
+  button:not(:disabled), summary, [role="button"] { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--color-info); outline-offset: 2px; }
+  input[type="date"] { min-width: 0; }
+  dialog { margin: auto; }
+}
+
+@utility tabular { font-variant-numeric: tabular-nums; }
+@utility control {
+  @apply block w-full min-h-12 rounded-xl border border-edge bg-surface px-3.5 py-2.5 text-base text-ink placeholder:text-[#6b6b6b];
+  &[aria-invalid="true"] { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
+  &:disabled { background: var(--color-canvas); color: var(--color-body); }
+}
+
+/* Tepi bawah ringkasan biaya digerigi seperti sobekan nota. */
+.nota { --g: 7px; padding-bottom: calc(1.25rem + var(--g)); mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(2 * var(--g)) var(--g) repeat-x, linear-gradient(#000 0 0) top / 100% calc(100% - var(--g)) no-repeat; }
+
+.masuk { animation: masuk 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes masuk { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

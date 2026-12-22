@@ -1,0 +1,137 @@
+import { expect, test } from "@playwright/test";
+import { admin, auth, isiPembelian, maju, photo, sehat, unggah, wib } from "./bantu";
+
+const APP = "http://localhost:3100";
+test("tamu tidak bisa membuka data, bukti, atau aksi bendahara", async ({ request, page }) => {
+  const { data: f } = await admin().from("files").select("id, storage_path").eq("status", "TERLAMPIR").eq("in_storage", true).limit(1).single();
+  expect((await request.get(`/api/bendahara/berkas/${f!.id}`, { maxRedirects: 0 })).status()).toBeGreaterThanOrEqual(401);
+  const base = process.env.SUPABASE_URL!, anon = { apikey: process.env.SUPABASE_ANON_KEY! };
+  for (const path of [`public/bukti/${f!.storage_path}`, `authenticated/bukti/${f!.storage_path}`]) expect((await request.get(`${base}/storage/v1/object/${path}`, { headers: anon })).ok()).toBe(false);
+  for (const t of ["transactions", "transaction_secrets", "files", "profiles", "settings"]) expect((await request.get(`${base}/rest/v1/${t}?select=*`, { headers: anon })).ok(), t).toBe(false);
+  for (const fn of ["submit_guest", "track_status", "login_email"]) expect((await request.post(`${base}/rest/v1/rpc/${fn}`, { headers: anon, data: {} })).ok(), fn).toBe(false);
+  for (const u of ["aksi/review", "bayar", "rekening", "catat", "integrasi"]) expect((await request.post(`/api/bendahara/${u}`, { headers: { origin: APP }, data: {} })).status(), u).toBeGreaterThanOrEqual(401);
+  expect((await request.get("/api/bendahara/ekspor", { maxRedirects: 0 })).status()).toBeGreaterThanOrEqual(401);
+  expect((await request.get("/api/cron")).ok()).toBe(false);
+  await page.goto("/bendahara/kas");
+  await expect(page).toHaveURL(/\/masuk/);
+});
+test("permintaan lintas situs ditolak walau punya sesi", async ({ browser }) => {
+  const c = await browser.newContext({ storageState: auth("b2") });
+  for (const origin of ["https://jahat.test", ""]) expect((await c.request.post(`${APP}/api/bendahara/aksi/settings`, { headers: origin ? { origin } : {}, data: {} })).status()).toBe(403);
+});
+test("B2 tidak bisa membayar atau membuka rekening, CSV tanpa rekening penuh", async ({ browser }) => {
+  const c = await browser.newContext({ storageState: auth("b2") }), h = { origin: APP };
+  const { data: t } = await admin().from("transactions").select("id").eq("kind", "REIMBURSE").limit(1).single();
+  expect((await c.request.post(`${APP}/api/bendahara/rekening`, { headers: h, data: { id: t!.id } })).status()).toBe(403);
+  expect((await c.request.post(`${APP}/api/bendahara/aksi/claim`, { headers: h, data: { p_id: t!.id, p_mode: "MANDIRI" } })).status()).toBe(403);
+  const csv = await c.request.get(`${APP}/api/bendahara/ekspor`);
+  expect(csv.ok()).toBe(true);
+  const text = await csv.text();
+  expect(text).toContain("RB-2627-0001");
+  expect(text).not.toContain("0012345678");
+});
+test("token salah tidak membocorkan apakah kode ada", async ({ request }) => {
+  const send = async (code: string) => { const r = await request.post("/api/status", { headers: { origin: APP, "x-real-ip": "10.9.9.1" }, data: { code, token: "A".repeat(32) } }); return [r.status(), await r.text()]; };
+  expect(await send("RB-2627-0001")).toEqual(await send("RB-2627-9999"));
+});
+test("percobaan berulang dibatasi", async ({ request }) => {
+  const codes = [];
+  for (let i = 0; i < 22; i++) codes.push((await request.post("/api/status", { headers: { origin: APP, "x-real-ip": "10.9.9.2" }, data: { code: "RB-2627-9999", token: "B".repeat(32) } })).status());
+  expect(codes.slice(0, 20)).not.toContain(429);
+  expect(codes.slice(20)).toEqual([429, 429]);
+});
+test("berkas palsu ditolak dan bisa dihapus", async ({ page }) => {
+  await page.goto("/");
+  await isiPembelian(page, { nama: "Uji berkas", kebutuhan: "Cek berkas", tim: ["UMUM"], tanggal: wib(0) });
+  await maju(page, "Lanjut");
+  await page.getByLabel("Berkas Nota pembelian").setInputFiles({ name: "palsu.pdf", mimeType: "application/pdf", buffer: Buffer.from("<script>alert(1)</script>") });
+  const row = page.getByRole("listitem").filter({ hasText: "palsu.pdf" });
+  await expect(row.getByRole("alert")).toBeVisible();
+  await row.getByRole("button", { name: "Hapus palsu.pdf" }).click();
+  await expect(row).toHaveCount(0);
+});
+test("kamera, koneksi lambat, unggahan putus, dan respons hilang tidak menggandakan pengajuan", async ({ page, context }) => {
+  await page.goto("/");
+  const nama = `Uji putus ${Date.now()}`;
+  await isiPembelian(page, { nama, kebutuhan: "Cek koneksi", tim: ["UMUM"], tanggal: wib(7) });
+  await expect(page.getByText("Pengajuan ini terlambat")).toBeVisible();
+  await page.getByLabel("Alasan terlambat").fill("Nota baru diterima");
+  await maju(page, "Lanjut");
+  const camera = page.getByLabel("Kamera Nota pembelian");
+  await expect(camera).toHaveAttribute("capture", "environment");
+  await expect(camera).toHaveAttribute("accept", "image/*");
+
+  // Unggahan pertama putus, lalu diulang lewat koneksi 3G lambat.
+  await page.route("**/storage/v1/object/upload/**", (r) => r.abort(), { times: 1 });
+  await camera.setInputFiles(await photo("kamera.jpg", 1600));
+  await expect(page.getByText("Unggahan terputus. Coba lagi.")).toBeVisible();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 400, downloadThroughput: 60_000, uploadThroughput: 60_000 });
+  await page.getByRole("button", { name: "Coba lagi unggah kamera.jpg" }).click();
+  await expect(page.getByText(/^Mengunggah \d+%$/)).toBeVisible();
+  await expect(page.getByText("Terunggah")).toBeVisible({ timeout: 45_000 });
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await unggah(page, "Berkas Screenshot ACC kapten", await photo("acc.jpg"));
+  await page.getByLabel("Nama barang").fill("Kabel uji");
+  await page.getByLabel("Harga satuan").fill("12000");
+  await maju(page, "Lanjut");
+  await page.getByLabel("Bank atau e-wallet").fill("Bank Contoh");
+  await page.getByLabel("Nomor rekening").fill("0099887766");
+  await page.getByLabel("Nama pemilik rekening").fill("Uji Fiktif");
+  await page.getByRole("checkbox", { name: /belum pernah diajukan/ }).check();
+
+  await context.setOffline(true);
+  await expect(page.getByText(/offline|koneksi/i).first()).toBeVisible();
+  await context.setOffline(false);
+
+  // Server menyimpan, tetapi responsnya tidak pernah sampai.
+  await page.route("**/api/pengajuan", async (r) => { await r.fetch(); await r.abort(); }, { times: 1 });
+  const kirim = async () => { await maju(page, "Periksa dan kirim"); await page.getByRole("dialog").getByRole("button", { name: /Kirim/ }).click(); };
+  await kirim();
+  await expect(page.getByText(/tidak akan membuat pengajuan ganda/)).toBeVisible();
+  await expect(page.getByLabel("Nomor rekening")).toHaveValue("0099887766");
+  await kirim();
+  await expect(page.getByTestId("kode")).toBeVisible();
+  expect((await admin().from("transactions").select("id", { count: "exact", head: true }).eq("buyer_name", nama)).count).toBe(1);
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+  expect(stored).not.toContain("0099887766");
+});
+test("langkah pertama bisa diselesaikan hanya dengan keyboard", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Nama pembeli").focus();
+  const focused = () => page.evaluate(() => { const e = document.activeElement as HTMLElement, s = getComputedStyle(e); return s.outlineStyle !== "none" && s.outlineWidth !== "0px" || s.boxShadow !== "none"; });
+  await page.keyboard.type("Uji Keyboard");
+  await page.keyboard.press("Tab"); await page.keyboard.type("081200000000");
+  await page.keyboard.press("Tab"); await page.keyboard.type("Cek keyboard");
+  await page.keyboard.press("Tab");
+  expect(await focused()).toBe(true);
+  await page.keyboard.press("Space");
+  await page.getByLabel("Tanggal pembelian").fill(wib(0));
+  await page.getByLabel("Tanggal pembelian").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Barang dan bukti" })).toBeFocused();
+});
+test("tombol sentuh di form minimal 44 px", async ({ page }) => {
+  await page.goto("/");
+  const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("main button, main a, main label:has(input[type=checkbox]), main input:not([type=checkbox]):not([type=file]), header a")]
+    .filter((e) => e.offsetParent && e.getBoundingClientRect().height < 43.5).map((e) => `${e.tagName} ${e.textContent || e.id} ${e.getBoundingClientRect().height}`));
+  expect(small).toEqual([]);
+  await sehat(page, "beranda");
+});
+test("keluar menutup akses", async ({ browser }) => {
+  // Sesi sendiri supaya berkas sesi tes lain tidak ikut mati.
+  const { PASSWORD } = await import("./bantu");
+  const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+  await page.goto("/masuk");
+  await page.getByLabel("Username").fill("b2.demo");
+  await page.getByLabel("Password", { exact: true }).fill("salah-sekali-1");
+  await page.getByRole("button", { name: "Masuk", exact: true }).click();
+  await expect(page.getByText(/salah/i)).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Masuk", exact: true }).click();
+  await expect(page).toHaveURL(/\/bendahara$/);
+  await page.getByRole("button", { name: "Keluar" }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/masuk/);
+  await page.goto("/bendahara");
+  await expect(page).toHaveURL(/\/masuk/);
+});

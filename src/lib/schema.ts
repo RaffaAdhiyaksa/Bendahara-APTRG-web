@@ -1,0 +1,101 @@
+import { z } from "zod";
+import { ACCEPTED_MIME, MAX_FILE_BYTES, QTY_PATTERN, normalizeWa, subtotal } from "./domain";
+
+const text = (min: number, max: number, msg: string) => z.string().trim().min(min, msg).max(max, `Maksimal ${max} karakter.`);
+const optionalText = (max: number) => z.string().trim().max(max, `Maksimal ${max} karakter.`);
+export const uuid = z.uuid("Data tidak valid.");
+export const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Isi tanggal.").refine((d) => !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d), "Tanggal tidak valid.");
+export const money = z.number({ error: "Isi nominal." }).int("Gunakan rupiah bulat.").min(1, "Isi nominal.").max(1_000_000_000_000, "Nominal terlalu besar.");
+export const reason = text(5, 500, "Tulis alasan minimal 5 karakter.");
+
+export const itemSchema = z.object({
+  name: text(1, 120, "Isi nama barang."),
+  qty: z.string().trim().regex(QTY_PATTERN, "Isi jumlah, misalnya 2 atau 1,5.").refine((q) => Number(q.replace(",", ".")) > 0, "Jumlah harus lebih dari nol."),
+  unit: text(1, 20, "Isi satuan."),
+  unit_price: money,
+  receipt_file_id: z.uuid("Pilih nota untuk barang ini."),
+}).refine((i) => subtotal(i.qty, i.unit_price) > 0, { path: ["unit_price"], message: "Subtotal harus lebih dari nol." });
+
+export const purchaseSchema = z.object({
+  buyer_name: text(2, 80, "Isi nama pembeli."),
+  contact_wa: z.string().refine((v) => normalizeWa(v) !== null, "Isi nomor WA, misalnya 0812 3456 7890."),
+  purpose: text(3, 200, "Isi kebutuhan minimal 3 karakter."),
+  team_ids: z.array(z.string().max(40)).min(1, "Pilih minimal satu tim.").max(3, "Maksimal tiga tim.").refine((t) => new Set(t).size === t.length, "Tim tidak boleh sama."),
+  purchase_date: dateString,
+  late_reason: optionalText(500),
+});
+export const evidenceSchema = z.object({
+  items: z.array(itemSchema).min(1, "Tambahkan minimal satu barang.").max(50, "Maksimal 50 barang."),
+  acc_file_id: z.uuid("Unggah screenshot ACC kapten."),
+  invoice_file_ids: z.array(uuid).max(5, "Maksimal 5 invoice."),
+});
+export const accountNumber = z.string().trim().transform((v) => v.replace(/[\s.-]/g, "")).pipe(z.string().regex(/^\d{6,20}$/, "Isi 6 sampai 20 angka."));
+export const recipientSchema = z.object({
+  bank: text(2, 40, "Isi nama bank."),
+  account: accountNumber,
+  name: text(2, 80, "Isi nama pemilik rekening."),
+});
+
+export const guestSubmitSchema = purchaseSchema.extend(evidenceSchema.shape).extend({
+  recipient: recipientSchema, declared: z.literal(true, "Centang pernyataan dulu."), idempotency_key: uuid,
+});
+export const reviseSchema = purchaseSchema.extend(evidenceSchema.shape).extend({
+  recipient: recipientSchema.extend({ account: z.union([z.literal(""), accountNumber]) }),
+  declared: z.literal(true, "Centang pernyataan dulu."), idempotency_key: uuid,
+});
+
+export const paymentSchema = z.object({
+  amount: money, paid_on: dateString, reference: optionalText(80), proof_file_id: z.uuid("Unggah bukti bayar."), note: optionalText(500),
+});
+const optionalWa = z.string().refine((v) => v.trim() === "" || normalizeWa(v) !== null, "Nomor WA tidak valid.");
+export const recordSchema = z.discriminatedUnion("kind", [
+  purchaseSchema.extend(evidenceSchema.shape).extend({
+    kind: z.literal("REIMBURSE"), contact_wa: optionalWa, recipient: recipientSchema, duplicate_note: optionalText(500), idempotency_key: uuid,
+  }),
+  purchaseSchema.extend(evidenceSchema.shape).extend({
+    kind: z.literal("LANGSUNG"), contact_wa: optionalWa, acc_file_id: uuid.nullable(), fund_source: text(2, 80, "Isi sumber dana."),
+    payment: paymentSchema, duplicate_note: optionalText(500), idempotency_key: uuid,
+  }),
+]);
+
+export const trackSchema = z.object({
+  code: z.string().trim().toUpperCase().regex(/^RB-\d{4}-\d{4,}$/, "Kode berbentuk RB-2627-0001."),
+  token: z.string().trim().toUpperCase().transform((t) => t.replace(/[^0-9A-Z]/g, "")).pipe(z.string().length(32, "Token terdiri dari 32 karakter.")),
+});
+export const uploadStartSchema = z.object({
+  kind: z.enum(["NOTA", "ACC_KAPTEN", "INVOICE", "BUKTI_BAYAR"]),
+  name: z.string().trim().min(1).max(150), mime: z.enum(ACCEPTED_MIME), size: z.number().int().min(1).max(MAX_FILE_BYTES),
+});
+export const loginSchema = z.object({ username: text(3, 32, "Isi username."), password: z.string().min(1, "Isi password.").max(200) });
+export const passwordSchema = z.string().min(12, "Minimal 12 karakter.").max(72, "Maksimal 72 karakter.");
+
+/** Tindakan bendahara: satu skema per RPC. Hak akses ditegakkan di fungsi SQL-nya. */
+export const staffActions = {
+  review: z.object({ p_id: uuid, p_version: z.number().int().positive(), p_decision: z.enum(["SETUJUI", "MINTA_REVISI", "TOLAK"]), p_reason: optionalText(500).optional() }),
+  late: z.object({ p_id: uuid, p_decision: z.enum(["TANPA_SANKSI", "SANKSI"]), p_amount: money.nullable(), p_note: reason }),
+  claim: z.object({ p_id: uuid, p_mode: z.enum(["MANDIRI", "FORM_B1"]) }),
+  release: z.object({ p_id: uuid, p_reason: reason }),
+  resolvePayment: z.object({ p_payment: uuid, p_decision: z.enum(["TERIMA", "BATALKAN"]), p_reason: reason, p_amount: money.nullable() }),
+  reversePayment: z.object({ p_payment: uuid, p_reason: reason, p_reopen: z.boolean() }),
+  opening: z.object({ p_amount: z.number().int().min(0).max(1_000_000_000_000), p_reason: reason }),
+  income: z.object({ p: z.object({ id: uuid, amount: money, received_on: dateString, source: text(2, 120, "Isi sumber."), reference: optionalText(80), note: optionalText(500) }) }),
+  decideIncome: z.object({ p_id: uuid, p_decision: z.enum(["VERIFIKASI", "BATALKAN"]), p_reason: optionalText(500).optional() }),
+  budget: z.object({ p_team: z.string().max(40), p_amount: z.number().int().min(0).max(1_000_000_000_000), p_reason: reason }),
+  importMutations: z.object({
+    p_file: z.string().min(1).max(150),
+    p_rows: z.array(z.object({ occurred_on: dateString, direction: z.enum(["MASUK", "KELUAR"]), amount: money, description: z.string().max(500), reference: z.string().max(80) })).min(1).max(2000),
+  }),
+  mutationCandidates: z.object({ p_id: uuid }),
+  resolveMutation: z.object({ p_id: uuid, p_action: z.enum(["COCOKKAN", "ABAIKAN", "LEPAS"]), p_target: uuid.nullable(), p_note: optionalText(500) }),
+  settings: z.object({ p_wa: optionalWa.transform((v) => normalizeWa(v) ?? ""), p_late_policy: optionalText(500), p_mfa: z.boolean(), p_form_b1: z.boolean() }),
+  team: z.object({ p_id: z.string().regex(/^[a-z0-9-]{2,40}$/, "ID hanya huruf kecil, angka, dan strip."), p_name: text(2, 60, "Isi nama tim."), p_position: z.number().int().min(1).max(999), p_active: z.boolean() }),
+  permission: z.object({ p_role: z.enum(["B1", "B2"]), p_permission: z.string().max(40), p_enabled: z.boolean() }),
+  retrySync: z.object({}),
+} as const;
+export type StaffAction = keyof typeof staffActions;
+export const STAFF_RPC: Record<StaffAction, string> = {
+  review: "review_transaction", late: "decide_late", claim: "claim_payment", release: "release_payment", resolvePayment: "resolve_payment",
+  reversePayment: "reverse_payment", opening: "set_opening_balance", income: "record_income", decideIncome: "decide_income", budget: "set_budget",
+  importMutations: "import_mutations", mutationCandidates: "mutation_candidates", resolveMutation: "resolve_mutation", settings: "save_settings",
+  team: "save_team", permission: "set_role_permission", retrySync: "retry_jobs",
+};
