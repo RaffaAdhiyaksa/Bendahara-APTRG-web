@@ -2,6 +2,15 @@
 
 export const DEADLINE_DAYS = 5;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+/** PDF tidak bisa dikecilkan seperti foto, jadi batasnya lebih rendah. */
+export const MAX_PDF_BYTES = 3 * 1024 * 1024;
+export const PDF_TOO_BIG = "PDF lebih dari 3 MB. Unggah foto atau screenshot halamannya saja.";
+/** Jatah penyimpanan paket gratis Supabase. */
+export const STORAGE_LIMIT = 1024 ** 3;
+export type StorageUsage = { bytes: number; files: number };
+export const STORAGE_WARN = 0.8;
+/** Skala pengecil foto. Sisi pendek ikut dijaga supaya struk dan screenshot panjang tidak menyempit sampai tak terbaca. */
+export const fitScale = (w: number, h: number, long: number, short: number) => Math.min(1, Math.max(long / Math.max(w, h), short / Math.min(w, h)), 12_000 / Math.max(w, h));
 export const ACCEPTED_MIME = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
 export type Mime = (typeof ACCEPTED_MIME)[number];
 

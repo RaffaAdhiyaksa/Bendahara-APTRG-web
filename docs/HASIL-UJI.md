@@ -5,7 +5,7 @@
 | Pemeriksaan | Hasil |
 | --- | --- |
 | ESLint, TypeScript strict, build | Lulus |
-| Unit | 21 dari 21 |
+| Unit | 25 dari 25 |
 | Aturan database di Postgres asli | 40 dari 40 |
 | Sinkronisasi: Supabase lokal asli, Google tiruan | 6 dari 6 |
 | E2E di Chrome | 31 dari 31 |

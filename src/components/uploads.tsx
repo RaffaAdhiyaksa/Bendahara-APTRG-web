@@ -2,18 +2,18 @@
 import { Camera, FileText, ImagePlus, LoaderCircle, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, messageOf, post } from "@/lib/client";
-import { ACCEPTED_MIME, FILE_KIND, type FileKind, MAX_FILE_BYTES } from "@/lib/domain";
+import { ACCEPTED_MIME, FILE_KIND, type FileKind, fitScale, MAX_FILE_BYTES, MAX_PDF_BYTES, PDF_TOO_BIG } from "@/lib/domain";
 import { Button, cx } from "./ui";
 
 export type Scope = "baru" | "revisi" | "staf";
 /** `id` tetap selama berkas ada di layar; `fileId` milik server dan berubah saat unggahan diulang. */
 export type Upload = { id: string; kind: FileKind; name: string; state: "unggah" | "periksa" | "siap" | "gagal"; progress: number; fileId?: string; preview?: string; error?: string; source?: File };
 
-/** Perkecil foto besar dengan sisi terpanjang 2.400 px agar tulisan nota tetap terbaca, sekaligus membuang lokasi EXIF. */
+/** Perkecil foto sebelum dikirim supaya hemat kuota, sekaligus membuang lokasi EXIF. Server mengecilkannya sekali lagi untuk disimpan. */
 async function compress(file: File): Promise<File> {
   if (file.type === "application/pdf" || (file.type !== "image/jpeg" && file.size < 1_500_000)) return file;
   const img = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(1, 2400 / Math.max(img.width, img.height));
+  const scale = fitScale(img.width, img.height, 2400, 1300);
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
   const ctx = canvas.getContext("2d")!;
@@ -47,6 +47,7 @@ export function useUploads(scope: Scope, initial: Upload[] = []) {
     try {
       let file: File;
       try { file = await compress(source); } catch { throw new ApiError("BERKAS", "Foto tidak bisa dibaca. Pakai JPG, PNG, WebP, atau PDF."); }
+      if (file.type === "application/pdf" && file.size > MAX_PDF_BYTES) throw new ApiError("BERKAS", PDF_TOO_BIG);
       if (file.size > MAX_FILE_BYTES) throw new ApiError("BERKAS", "Berkas lebih dari 10 MB.");
       const s = await post<{ file_id: string; upload_url: string }>("/api/unggah/mulai", { scope, kind, name: file.name.slice(-150), mime: file.type, size: file.size });
       await put(s.upload_url, file, (progress) => patch(id, { progress }));

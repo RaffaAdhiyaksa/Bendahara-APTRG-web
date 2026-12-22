@@ -74,3 +74,7 @@ Otomasi folder "Mutasi BANK" yang lama tidak disentuh.
 Transaksi yang ditolak atau dibatalkan tidak ikut. Nomor rekening hanya tampil empat angka terakhir. Tautan nota perlu login bendahara, atau akses Drive bila berkasnya sudah tersalin ke sana.
 
 Google Form tetap jadi cadangan bila web tidak bisa dibuka. Satu pembelian cukup diajukan lewat salah satunya.
+
+## Penyimpanan bukti
+
+Foto dikecilkan otomatis sebelum disimpan, dan tulisan kecil di nota tetap terbaca. PDF tidak dikecilkan, jadi batasnya 3 MB. Pemakaian dan perkiraan sisa berkas ada di **Pengaturan > Penyimpanan bukti**. Beranda memberi peringatan mulai 80%.

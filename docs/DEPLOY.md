@@ -45,7 +45,7 @@ Buat satu reimburse dan satu pembelian langsung bernominal kecil dengan nama UJI
 
 | Layanan | Batas | Dampak |
 | --- | --- | --- |
-| [Supabase Free](https://supabase.com/docs/guides/platform/billing-on-supabase) | Database 500 MB, Storage 1 GB, egress 5 GB per bulan | Foto dikecilkan dulu. Tanpa Drive, 1 GB cukup untuk kira-kira 1.000 foto berukuran 1 MB |
+| [Supabase Free](https://supabase.com/docs/guides/platform/billing-on-supabase) | Database 500 MB, Storage 1 GB, egress 5 GB per bulan | Foto disimpan sebagai WebP dengan sisi panjang sekitar 2.000 px, PDF maksimal 3 MB. Dengan perkiraan aman 300 KB per berkas, 1 GB cukup untuk sekitar 3.400 berkas. Pemakaian sebenarnya ada di Pengaturan, dan Beranda memberi peringatan mulai 80% |
 | [Supabase Free](https://supabase.com/pricing) | Project berhenti setelah 1 minggu tanpa aktivitas, tanpa cadangan otomatis | Cron harian membuat aktivitas, tetapi tetap pantau. Cadangan wajib manual |
 | [Vercel Hobby](https://vercel.com/docs/plans/hobby) | 100 GB transfer, 1 juta panggilan fungsi, 4 jam CPU aktif per bulan | Cukup untuk pemakaian tim |
 | Vercel Hobby | Ditujukan untuk pemakaian pribadi nonkomersial | Cek ketentuannya untuk organisasi kampus sebelum dipakai resmi |

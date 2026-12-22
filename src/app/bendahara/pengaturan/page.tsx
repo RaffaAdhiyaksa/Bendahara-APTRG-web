@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { MfaSetup } from "@/components/mfa";
 import { ActionDialog } from "@/components/staff-client";
 import { Badge, Card, Notice, PageTitle } from "@/components/ui";
-import { PERMISSION, ROLE } from "@/lib/domain";
+import { PERMISSION, ROLE, STORAGE_LIMIT, type StorageUsage } from "@/lib/domain";
 import { must } from "@/server/http";
 import { requireStaffPage } from "@/server/staff";
 import { sessionClient } from "@/server/supabase";
@@ -16,6 +16,7 @@ export default async function Page() {
     must(db.from("settings").select("*").single()), must(db.from("teams").select("*").order("position")),
     must(db.from("profiles").select("user_id, username, display_name, role, active").order("role")), must(db.from("role_permissions").select("role, permission")),
   ]);
+  const usage: StorageUsage = await must(db.rpc("storage_usage"));
   const has = (r: string, p: string) => perms.some((x) => x.role === r && x.permission === p);
   return (
     <>
@@ -31,6 +32,11 @@ export default async function Page() {
         </Card>
         <Card title="Tim dan divisi" action={can && <ActionDialog action="team" label="Tambah tim" title="Tambah tim" fields={[{ name: "p_id", label: "ID tetap", hint: "Huruf kecil, angka, dan strip. Tidak bisa diganti nanti." }, { name: "p_name", label: "Nama tim" }, { name: "p_position", label: "Urutan", type: "number", value: teams.length + 1 }, { name: "p_active", label: "Aktif", type: "checkbox", value: true }]} />}>
           <ul className="divide-y divide-line">{teams.map((t) => <li key={t.id} className="flex min-h-14 items-center justify-between gap-3 py-1.5"><span><span className="font-semibold">{t.name}</span> {!t.active && <Badge tone="netral">Nonaktif</Badge>}</span>{can && <ActionDialog action="team" label={<>Ubah<span className="sr-only"> {t.name}</span></>} title={`Ubah ${t.name}`} args={{ p_id: t.id }} fields={[{ name: "p_name", label: "Nama tim", value: t.name }, { name: "p_position", label: "Urutan", type: "number", value: t.position }, { name: "p_active", label: "Aktif", type: "checkbox", value: t.active }]} variant="halus" />}</li>)}</ul>
+        </Card>
+        <Card title="Penyimpanan bukti">
+          <p className="tabular font-semibold">{(usage.bytes / 1024 ** 2).toLocaleString("id-ID", { maximumFractionDigits: 1 })} MB dari 1 GB terpakai</p>
+          <progress className="mt-2 h-2 w-full accent-primary" aria-label="Penyimpanan terpakai" max={STORAGE_LIMIT} value={usage.bytes} />
+          <p className="mt-2 text-sm text-body">{usage.files ? `${usage.files} berkas, rata-rata ${Math.ceil(usage.bytes / usage.files / 1024)} KB. Dengan ukuran segini masih muat sekitar ${Math.max(0, Math.floor((STORAGE_LIMIT - usage.bytes) / (usage.bytes / usage.files))).toLocaleString("id-ID")} berkas lagi.` : "Belum ada berkas. Foto dikecilkan otomatis sebelum disimpan."}</p>
         </Card>
         <Card title="Akun dan hak akses">
           <ul className="mb-6 divide-y divide-line text-sm">{people.map((p) => <li key={p.user_id} className="flex items-center justify-between gap-3 py-3 first:pt-0"><span><span className="block font-semibold">{p.display_name}</span><span className="text-body">{p.username}</span></span><span className="flex gap-2"><Badge tone="info">{ROLE[p.role]}</Badge>{!p.active && <Badge tone="netral">Nonaktif</Badge>}</span></li>)}</ul>

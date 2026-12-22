@@ -2,7 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import sharp from "sharp";
 import type { z } from "zod";
-import { MAX_FILE_BYTES, type Mime } from "@/lib/domain";
+import { fitScale, MAX_FILE_BYTES, MAX_PDF_BYTES, type Mime } from "@/lib/domain";
 import type { uploadStartSchema } from "@/lib/schema";
 import { md5, randomToken, sha256 } from "./crypto";
 import { secureCookies } from "./env";
@@ -76,6 +76,16 @@ async function contentMatches(b: Buffer, mime: string) {
   } catch { return false; }
 }
 
+/** Versi hemat untuk disimpan: WebP, sisi panjang sekitar 2.000 px, tulisan kecil di nota tetap terbaca. `null` bila tidak lebih kecil. */
+export async function shrink(body: Buffer): Promise<Buffer | null> {
+  try {
+    const img = sharp(body, { limitInputPixels: 60_000_000 }), { width, height } = await img.metadata();
+    const side = Math.round(Math.max(width, height) * fitScale(width, height, 2000, 1100));
+    const small = await img.rotate().resize(side, side, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).webp({ quality: 70 }).toBuffer();
+    return small.length < body.length ? small : null;
+  } catch { return null; }
+}
+
 export async function finishUpload(scope: Scope, fileId: string) {
   const db = serviceClient();
   const session = await requireSession(scope);
@@ -85,12 +95,22 @@ export async function finishUpload(scope: Scope, fileId: string) {
   const { data: blob, error } = await db.storage.from("bukti").download(f.storage_path);
   if (error || !blob) throw new AppError("BERKAS_BELUM_SAMPAI", "Berkas belum sampai. Coba unggah lagi.", 409);
   const body = Buffer.from(await blob.arrayBuffer());
-  if (body.length > MAX_FILE_BYTES || !(await contentMatches(body, f.mime))) {
+  if (body.length > (f.mime === "application/pdf" ? MAX_PDF_BYTES : MAX_FILE_BYTES) || !(await contentMatches(body, f.mime))) {
     await db.storage.from("bukti").remove([f.storage_path]);
     await db.from("files").delete().eq("id", f.id).eq("status", "MENUNGGU");
     throw new AppError("BERKAS_TIDAK_SAH", "Isi berkas rusak atau bukan JPG, PNG, WebP, atau PDF.");
   }
-  await must(db.from("files").update({ status: "TERVERIFIKASI", md5: md5(body), sha256: sha256(body), size_bytes: body.length }).eq("id", f.id).eq("status", "MENUNGGU").select("id"));
+  // Versi kecil ditulis ke alamat baru. Bila langkah mana pun gagal, kiriman aslinya masih utuh dan bisa diperiksa ulang.
+  const small = f.mime === "application/pdf" ? null : await shrink(body);
+  let stored = { storage_path: f.storage_path as string, mime: f.mime as string }, kept: Buffer = body;
+  if (small) {
+    const path = `${f.storage_path}.webp`;
+    const { error: e } = await db.storage.from("bukti").upload(path, small, { contentType: "image/webp", upsert: true });
+    if (!e) { stored = { storage_path: path, mime: "image/webp" }; kept = small; }
+  }
+  // sha256 dari kiriman asli untuk mengenali nota yang sama; md5 dari yang disimpan untuk mencocokkan salinan Drive dan cadangan.
+  await must(db.from("files").update({ ...stored, status: "TERVERIFIKASI", md5: md5(kept), sha256: sha256(body), size_bytes: kept.length }).eq("id", f.id).eq("status", "MENUNGGU").select("id"));
+  if (stored.storage_path !== f.storage_path) await db.storage.from("bukti").remove([f.storage_path]);
   return { file_id: f.id };
 }
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { admin, auth, isiPembelian, maju, photo, sehat, unggah, wib } from "./bantu";
@@ -77,8 +78,18 @@ test("pengajuan kedua memakai rekening tersimpan, lalu bisa dibatalkan", async (
     await page.getByRole("dialog").getByRole("button", { name: /Kirim/ }).click();
     return (await page.getByTestId("kode").textContent())!;
   };
-  await ajukan(false);
+  const pertama = await ajukan(false);
   const kode = await ajukan(true);
+  // Yang tersimpan hanya versi kecilnya, isinya cocok dengan catatan, dan nota yang sama tetap dikenali.
+  const { data: berkas } = await admin().from("transactions").select("files!files_transaction_id_fkey(kind, mime, storage_path, size_bytes, md5, sha256)").in("code", [pertama, kode]);
+  const semua = berkas!.flatMap((t) => t.files), simpan = admin().storage.from("bukti");
+  expect(semua).toHaveLength(4);
+  for (const f of semua) {
+    const isi = Buffer.from(await (await simpan.download(f.storage_path)).data!.arrayBuffer());
+    expect(f).toMatchObject({ mime: "image/webp", size_bytes: isi.length, md5: createHash("md5").update(isi).digest("hex") });
+    expect((await simpan.download(f.storage_path.replace(/\.webp$/, ""))).error).toBeTruthy();
+  }
+  expect(new Set(semua.filter((f) => f.kind === "NOTA").map((f) => f.sha256)).size).toBe(1);
   const { data: t } = await admin().from("transactions").select("id, recipient_last4").eq("code", kode).single();
   expect(t!.recipient_last4).toBe("1122");
   await page.goto("/status");
@@ -106,6 +117,9 @@ test("jumlah barang bisa dikecilkan, lebih dari tiga tim, dan bank dipilih dari 
   await expect(banyak).toHaveValue("6");
   await banyak.fill("1"); await banyak.press("Enter");
   await expect(baris).toHaveCount(1);
+  await page.getByLabel("Berkas Nota pembelian", { exact: true }).setInputFiles({ name: "besar.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(3.5 * 1024 * 1024) });
+  await expect(page.getByText("PDF lebih dari 3 MB")).toBeVisible();
+  await page.getByRole("listitem").filter({ hasText: "besar.pdf" }).getByRole("button", { name: /Hapus/ }).click();
   await unggah(page, "Berkas Nota pembelian", await photo("nota.jpg"));
   await unggah(page, "Berkas Screenshot ACC kapten", await photo("acc.jpg"));
   await page.getByLabel("Harga satuan").fill("50000");

@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import Link from "next/link";
 import { RefreshOnReturn } from "@/components/refresh";
 import { buttonClass, Card, cx, Empty, Notice, PageTitle } from "@/components/ui";
-import { rupiah } from "@/lib/domain";
+import { rupiah, STORAGE_LIMIT, STORAGE_WARN, type StorageUsage } from "@/lib/domain";
 import { getConnection } from "@/server/google/connection";
 import { must } from "@/server/http";
 import { requireStaffPage } from "@/server/staff";
@@ -15,7 +15,8 @@ type Summary = {
 };
 export default async function Page() {
   const staff = await requireStaffPage();
-  const [s, google]: [Summary, unknown] = await Promise.all([must((await sessionClient()).rpc("dashboard_summary")), getConnection()]);
+  const db = await sessionClient();
+  const [s, google, usage]: [Summary, unknown, StorageUsage] = await Promise.all([must(db.rpc("dashboard_summary")), getConnection(), must(db.rpc("storage_usage"))]);
   const todo = [
     { n: s.queue.tinjau, label: "menunggu ditinjau", tab: "tinjau", who: "tinjau" }, { n: s.queue.bayar, label: "siap dibayar", tab: "bayar", who: "bayar" },
     { n: s.queue.rekonsiliasi, label: "perlu rekonsiliasi", tab: "rekonsiliasi", who: "rekonsiliasi" },
@@ -28,6 +29,7 @@ export default async function Page() {
       <div className="space-y-5">
         {staff.role === "LIHAT" && <Notice tone="info">Akunmu hanya untuk melihat. Persetujuan dan pembayaran dikerjakan bendahara.</Notice>}
         {!google && staff.role !== "LIHAT" && <Notice tone="tunggu" title="Google belum terhubung">Data aman di aplikasi ini, tapi belum disalin ke Sheets dan Drive. <Link href="/bendahara/integrasi" className="font-semibold underline underline-offset-4">Buka Integrasi</Link></Notice>}
+        {usage.bytes >= STORAGE_LIMIT * STORAGE_WARN && <Notice tone="buruk" title="Penyimpanan bukti hampir penuh">Sudah terpakai {Math.round((usage.bytes / STORAGE_LIMIT) * 100)}%. Hubungi pengelola web sebelum unggahan baru ditolak.</Notice>}
         <ul className="grid gap-3 sm:grid-cols-3">
           {todo.map((t) => <li key={t.tab}><Link href={`/bendahara/pengajuan?tab=${t.tab}`} className={cx("flex min-h-16 items-center gap-3 rounded-2xl border bg-surface px-4 py-3 transition-colors hover:border-ink", t.n ? "border-ink" : "border-line text-body")}><span className="tabular font-display text-3xl font-bold">{t.n}</span><span className="text-sm font-semibold">{t.label}</span></Link></li>)}
         </ul>

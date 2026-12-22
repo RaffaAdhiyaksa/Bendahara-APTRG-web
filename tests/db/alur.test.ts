@@ -105,10 +105,12 @@ describe("izin", () => {
   it("peran lihat saja membaca semua, tapi setiap tindakan ditolak dan tidak bisa diberi hak", async () => {
     const lihat = await staff("LIHAT", "lihat-uji"), r = await submit(await payload());
     await expect(summary(lihat)).resolves.toBeTruthy();
+    expect(await as(lihat, "select public.storage_usage()")).toMatchObject({ files: expect.any(Number), bytes: expect.any(Number) });
+    await expect(as({ sub: randomUUID() }, "select public.storage_usage()")).rejects.toThrow("TIDAK_BERWENANG|");
     expect(await as(lihat, "select public.get_transaction($1)", [r.id])).toMatchObject({ code: r.code });
     // Semua fungsi yang boleh dipanggil akun login, kecuali yang hanya membaca. Fungsi baru otomatis ikut diuji.
     const fns = await q<{ name: string; args: number }>(`select p.proname as name, p.pronargs::int as args from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') and p.proname not in ('dashboard_summary', 'list_transactions', 'get_transaction', 'transaction_checks')`);
+      where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') and p.proname not in ('dashboard_summary', 'list_transactions', 'get_transaction', 'transaction_checks', 'storage_usage')`);
     expect(fns.length).toBeGreaterThan(20);
     for (const f of fns) await expect(as(lihat, `select public.${f.name}(${Array(f.args).fill("null").join(", ")})`), f.name).rejects.toThrow("TIDAK_BERWENANG|");
     await expect(as(lihat, "update public.transactions set review_status = 'DISETUJUI' where id = $1", [r.id])).rejects.toThrow(/permission denied/);

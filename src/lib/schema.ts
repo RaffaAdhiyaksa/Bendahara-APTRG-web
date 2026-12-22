@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACCEPTED_MIME, MAX_FILE_BYTES, QTY_PATTERN, normalizeWa, subtotal } from "./domain";
+import { ACCEPTED_MIME, MAX_FILE_BYTES, MAX_PDF_BYTES, PDF_TOO_BIG, QTY_PATTERN, normalizeWa, subtotal } from "./domain";
 
 const text = (min: number, max: number, msg: string) => z.string().trim().min(min, msg).max(max, `Maksimal ${max} karakter.`);
 const optionalText = (max: number) => z.string().trim().max(max, `Maksimal ${max} karakter.`);
@@ -72,7 +72,7 @@ export const lookupSchema = z.object({
 export const uploadStartSchema = z.object({
   kind: z.enum(["NOTA", "ACC_KAPTEN", "INVOICE", "BUKTI_BAYAR"]),
   name: z.string().trim().min(1).max(150), mime: z.enum(ACCEPTED_MIME), size: z.number().int().min(1).max(MAX_FILE_BYTES),
-});
+}).refine((f) => f.mime !== "application/pdf" || f.size <= MAX_PDF_BYTES, { message: PDF_TOO_BIG, path: ["size"] });
 export const loginSchema = z.object({ username: text(3, 32, "Isi username."), password: z.string().min(1, "Isi password.").max(200) });
 export const passwordSchema = z.string().min(12, "Minimal 12 karakter.").max(72, "Maksimal 72 karakter.");
 

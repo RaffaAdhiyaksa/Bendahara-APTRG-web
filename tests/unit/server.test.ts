@@ -6,7 +6,7 @@ import { assertPrivate } from "@/server/google/connection";
 import { FORM_B1_HEADER, readFormB1, serialToDate } from "@/server/google/masteran";
 import { mutation } from "@/server/http";
 import { PayoutFlow, PayoutSimulator } from "@/server/payout";
-import { sniff } from "@/server/uploads";
+import { shrink, sniff } from "@/server/uploads";
 
 describe("kripto", () => {
   it("rekening terenkripsi, terikat konteks, dan menolak perubahan", () => {
@@ -84,5 +84,26 @@ describe("simulator payout", () => {
     await f.reconcile("k2");
     expect(sim.sent).toEqual(["k2"]);
     expect(f.get("k2")!.state).toBe("BERHASIL");
+  });
+});
+
+describe("pengecil bukti", () => {
+  const foto = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: "#ddd", noise: { type: "gaussian", mean: 200, sigma: 12 } } }).jpeg({ quality: 90 }).toBuffer();
+  it("menyimpan WebP yang jauh lebih kecil, dengan sisi panjang 2000 px", async () => {
+    const asli = await foto(3000, 4000), kecil = (await shrink(asli))!;
+    expect(await sharp(kecil).metadata()).toMatchObject({ format: "webp", width: 1500, height: 2000 });
+    expect(kecil.length).toBeLessThan(asli.length / 3);
+  });
+  it("struk dan screenshot panjang tidak menyempit", async () => {
+    expect(await sharp((await shrink(await foto(1080, 6000)))!).metadata()).toMatchObject({ width: 1080, height: 6000 });
+    expect((await sharp((await shrink(await foto(2000, 9000)))!).metadata()).width).toBe(1100);
+  });
+  it("mengikuti arah foto dari kamera dan membuang lokasi", async () => {
+    const m = await sharp((await shrink(await sharp(await foto(1600, 1200)).withExif({ IFD3: { GPSLatitudeRef: "S" } }).withMetadata({ orientation: 6 }).jpeg().toBuffer()))!).metadata();
+    expect(m).toMatchObject({ width: 1200, height: 1600 }); expect(m.exif).toBeUndefined();
+  });
+  it("tidak menyentuh berkas yang sudah lebih kecil atau tidak terbaca", async () => {
+    const mini = await sharp({ create: { width: 1800, height: 1800, channels: 3, background: "#fff" } }).png({ palette: true, colours: 2, compressionLevel: 9 }).toBuffer();
+    expect(await shrink(mini)).toBeNull(); expect(await shrink(Buffer.from("bukan gambar"))).toBeNull();
   });
 });
