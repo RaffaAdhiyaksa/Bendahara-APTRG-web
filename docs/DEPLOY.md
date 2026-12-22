@@ -26,13 +26,13 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 3. Simpan salinan `ACCOUNT_ENC_KEY` di pengelola password. **Bila hilang, semua nomor rekening tersimpan tidak bisa dibuka.** Mengganti `TOKEN_SECRET` mematikan link status lama; kirim ulang lewat Kabari lewat WhatsApp.
 4. Untuk Preview, pakai project Supabase terpisah. Jangan arahkan Preview ke data asli.
 
-## 3. Akun B1 dan B2
+## 3. Akun
 
 Salin `.env.example` ke `.env.produksi` (diabaikan Git) dan isi `APP_URL`, `SUPABASE_URL`, serta `SUPABASE_SERVICE_ROLE_KEY` produksi. Biarkan `.env.local` tetap menunjuk ke database lokal. Hapus `.env.produksi` setelah selesai.
 ```powershell
 node --env-file=.env.produksi scripts/undang-akun.mjs --username NAMA --email EMAIL --nama "Nama Lengkap" --peran B1
 ```
-Kirim tautannya langsung ke pemilik akun. Tautan sekali pakai dan kedaluwarsa. Menjalankan perintah dengan `--username` saja membuat tautan pemulihan password.
+Untuk akun yang hanya melihat, pakai `--peran LIHAT`. Kirim tautannya langsung ke pemilik akun. Tautan sekali pakai dan kedaluwarsa. Menjalankan perintah dengan `--username` saja membuat tautan pemulihan password.
 Setelah itu setiap bendahara mengaktifkan MFA di Pengaturan, B2 mengisi nomor WhatsApp yang sudah disetujui pemiliknya, lalu mewajibkan MFA.
 
 Menonaktifkan akun (SQL editor): `update public.profiles set active = false where username = 'NAMA';`

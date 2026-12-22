@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { MfaSetup } from "@/components/mfa";
 import { ActionDialog } from "@/components/staff-client";
 import { Badge, Card, Notice, PageTitle } from "@/components/ui";
-import { PERMISSION } from "@/lib/domain";
+import { PERMISSION, ROLE } from "@/lib/domain";
 import { must } from "@/server/http";
 import { requireStaffPage } from "@/server/staff";
 import { sessionClient } from "@/server/supabase";
@@ -33,7 +33,7 @@ export default async function Page() {
           <ul className="divide-y divide-line">{teams.map((t) => <li key={t.id} className="flex min-h-14 items-center justify-between gap-3 py-1.5"><span><span className="font-semibold">{t.name}</span> {!t.active && <Badge tone="netral">Nonaktif</Badge>}</span>{can && <ActionDialog action="team" label={<>Ubah<span className="sr-only"> {t.name}</span></>} title={`Ubah ${t.name}`} args={{ p_id: t.id }} fields={[{ name: "p_name", label: "Nama tim", value: t.name }, { name: "p_position", label: "Urutan", type: "number", value: t.position }, { name: "p_active", label: "Aktif", type: "checkbox", value: t.active }]} variant="halus" />}</li>)}</ul>
         </Card>
         <Card title="Akun dan hak akses">
-          <ul className="mb-6 divide-y divide-line text-sm">{people.map((p) => <li key={p.user_id} className="flex items-center justify-between gap-3 py-3 first:pt-0"><span><span className="block font-semibold">{p.display_name}</span><span className="text-body">{p.username}</span></span><span className="flex gap-2"><Badge tone="info">{p.role}</Badge>{!p.active && <Badge tone="netral">Nonaktif</Badge>}</span></li>)}</ul>
+          <ul className="mb-6 divide-y divide-line text-sm">{people.map((p) => <li key={p.user_id} className="flex items-center justify-between gap-3 py-3 first:pt-0"><span><span className="block font-semibold">{p.display_name}</span><span className="text-body">{p.username}</span></span><span className="flex gap-2"><Badge tone="info">{ROLE[p.role]}</Badge>{!p.active && <Badge tone="netral">Nonaktif</Badge>}</span></li>)}</ul>
           <ul className="divide-y divide-line text-sm">{Object.entries(PERMISSION).map(([p, l]) => <li key={p} className="flex flex-wrap items-center justify-between gap-2 py-2"><span className="font-semibold">{l}</span><span className="flex gap-2">{(["B1", "B2"] as const).map((r) => can
             ? <ActionDialog key={r} action="permission" label={<><span className="sr-only">{l}, </span>{r}: {has(r, p) ? "ya" : "tidak"}</>} title={has(r, p) ? `Cabut hak ${r}?` : `Beri hak ke ${r}?`} description={l} args={{ p_role: r, p_permission: p, p_enabled: !has(r, p) }} submit={has(r, p) ? "Cabut" : "Beri"} variant={has(r, p) ? "gelap" : "garis"} /> : <Badge key={r} tone={has(r, p) ? "baik" : "netral"}>{r}: {has(r, p) ? "ya" : "tidak"}</Badge>)}</span></li>)}</ul>
           <p className="mt-4 text-sm text-body">Akun baru dibuat pengelola lewat perintah undangan. Tidak ada pendaftaran publik.</p>

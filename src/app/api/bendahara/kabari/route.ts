@@ -3,16 +3,16 @@ import { newsMessage, statusLink, whatsappUrl } from "@/lib/domain";
 import { uuid } from "@/lib/schema";
 import { trackingHash, trackingToken } from "@/server/crypto";
 import { AppError, mutation, must } from "@/server/http";
-import { requireStaff } from "@/server/staff";
+import { requireTreasurer } from "@/server/staff";
 import { serviceClient } from "@/server/supabase";
 
 type Row = {
   code: string; kind: string; buyer_name: string; contact_wa: string | null; total: number; review_status: string; payment_status: string; review_reason: string | null;
   transaction_secrets: { idempotency_key: string; tracking_hash: string | null }; payments: { paid_on: string; status: string }[];
 };
-/** Siapkan pesan WhatsApp untuk pemohon beserta link statusnya. Bendahara tetap menekan Kirim sendiri. */
+/** Siapkan pesan WhatsApp untuk pemohon beserta link statusnya. Pemegang link bisa merevisi, jadi peran lihat saja tidak boleh mendapatkannya. */
 export const POST = mutation(async (raw, req) => {
-  const staff = await requireStaff();
+  const staff = await requireTreasurer();
   const { id } = z.object({ id: uuid }).parse(raw);
   const db = serviceClient();
   const t = await must(db.from("transactions").select("code, kind, buyer_name, contact_wa, total, review_status, payment_status, review_reason, transaction_secrets(idempotency_key, tracking_hash), payments(paid_on, status)").eq("id", id).maybeSingle()) as unknown as Row | null;

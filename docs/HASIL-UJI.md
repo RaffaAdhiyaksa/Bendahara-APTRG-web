@@ -6,9 +6,9 @@
 | --- | --- |
 | ESLint, TypeScript strict, build | Lulus |
 | Unit | 21 dari 21 |
-| Aturan database di Postgres asli | 39 dari 39 |
+| Aturan database di Postgres asli | 40 dari 40 |
 | Sinkronisasi: Supabase lokal asli, Google tiruan | 6 dari 6 |
-| E2E di Chrome | 30 dari 30 |
+| E2E di Chrome | 31 dari 31 |
 | Cadangan lalu pemulihan ke database lain | Jumlah transaksi, berkas, akun, dan kas sama |
 
 E2E juga mencakup link status pribadi, perangkat lain, pakai ulang rekening, pembatalan, dan batas tebakan nomor WA. Ada dua alur penuh di 360, 390, 768, dan 1366 px: tanpa geser mendatar, pemeriksaan otomatis WCAG A/AA di setiap halaman, keyboard, input kamera, koneksi lambat, unggahan putus, respons hilang, akses tamu, lintas situs, undangan, MFA, dan impor mutasi.

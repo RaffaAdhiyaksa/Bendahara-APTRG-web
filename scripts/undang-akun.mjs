@@ -1,5 +1,6 @@
-// Buat undangan akun bendahara, atau tautan pemulihan bila username sudah ada.
+// Buat undangan akun, atau tautan pemulihan bila username sudah ada.
 // npm run akun:undang -- --username nama --email a@b.c --nama "Nama Lengkap" --peran B1
+// Peran: B1, B2, atau LIHAT (hanya melihat).
 import { parseArgs } from "node:util";
 import { createClient } from "@supabase/supabase-js";
 
@@ -16,7 +17,7 @@ if (old) {
   const { data: u } = await db.auth.admin.getUserById(old.user_id);
   link = await db.auth.admin.generateLink({ type: "recovery", email: u.user.email });
 } else {
-  if (!a.email || !a.nama || !["B1", "B2"].includes(a.peran)) stop("Akun baru butuh --email, --nama, dan --peran B1 atau B2.");
+  if (!a.email || !a.nama || !["B1", "B2", "LIHAT"].includes(a.peran)) stop("Akun baru butuh --email, --nama, dan --peran B1, B2, atau LIHAT.");
   link = await db.auth.admin.generateLink({ type: "invite", email: a.email });
   if (link.error) stop(`Gagal: ${link.error.message}`);
   const { error } = await db.from("profiles").insert({ user_id: link.data.user.id, username, display_name: a.nama, role: a.peran });

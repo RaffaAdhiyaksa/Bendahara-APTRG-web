@@ -8,10 +8,10 @@ process.loadEnvFile(".env.local");
 if (!["127.0.0.1", "localhost"].includes(new URL(process.env.SUPABASE_URL!).hostname)) throw new Error("E2E hanya untuk Supabase lokal.");
 export const PASSWORD = /PASSWORD = "(.+?)"/.exec(readFileSync("scripts/seed-lokal.mjs", "utf8"))![1]!;
 export const admin = () => createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
-export const auth = (who: "b1" | "b2") => `test-results/.auth/${who}.json`;
+export const auth = (who: "b1" | "b2" | "lihat") => `test-results/.auth/${who}.json`;
 export const wib = (daysAgo = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() - daysAgo * 864e5));
 export const photo = async (name: string, side = 900) => ({ name, mimeType: "image/jpeg", buffer: await sharp({ create: { width: side, height: side, channels: 3, background: "#ddd", noise: { type: "gaussian", mean: 150, sigma: 25 } } }).jpeg({ quality: 80 }).toBuffer() });
-export const staffPage = async (browser: Browser, who: "b1" | "b2", page: Page) => {
+export const staffPage = async (browser: Browser, who: "b1" | "b2" | "lihat", page: Page) => {
   const c = await browser.newContext({ storageState: auth(who), viewport: page.viewportSize() });
   return c.newPage();
 };

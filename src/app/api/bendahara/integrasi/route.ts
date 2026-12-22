@@ -6,14 +6,15 @@ import { differences, incomeRows, previewRows, transactionRows } from "@/server/
 import { prepareStaging, runSync } from "@/server/google/sync";
 import { env } from "@/server/env";
 import { AppError, mutation, must } from "@/server/http";
-import { requireStaff } from "@/server/staff";
+import { requireStaff, requireTreasurer } from "@/server/staff";
 import { serviceClient, sessionClient } from "@/server/supabase";
 
 const body = z.object({ action: z.enum(["siapkan", "sinkron", "pratinjau", "selisih", "baca_form", "putuskan"]) });
 export const maxDuration = 60;
 export const POST = mutation(async (raw) => {
   const { action } = body.parse(raw);
-  await requireStaff(action === "baca_form" ? "bayar" : action === "siapkan" || action === "putuskan" ? "konfigurasi" : undefined);
+  const permission = action === "baca_form" ? "bayar" : action === "siapkan" || action === "putuskan" ? "konfigurasi" : null;
+  await (permission ? requireStaff(permission) : requireTreasurer());
   const c = await getConnection();
   try {
     if (action === "pratinjau") {

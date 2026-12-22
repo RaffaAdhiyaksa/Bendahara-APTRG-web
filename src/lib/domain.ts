@@ -104,6 +104,7 @@ export const ISSUE: Record<string, string> = {
 export const KIND: Record<string, string> = { REIMBURSE: "Reimburse", LANGSUNG: "Langsung" };
 export const FILE_KIND: Record<string, string> = { NOTA: "Nota", ACC_KAPTEN: "ACC kapten", INVOICE: "Invoice", BUKTI_BAYAR: "Bukti bayar" };
 export type FileKind = "NOTA" | "ACC_KAPTEN" | "INVOICE" | "BUKTI_BAYAR";
+export const ROLE: Record<string, string> = { B1: "Bendahara 1", B2: "Bendahara 2", LIHAT: "Lihat saja" };
 export const PERMISSION: Record<string, string> = {
   tinjau: "Meninjau pengajuan", bayar: "Memproses pembayaran", lihat_rekening: "Melihat nomor rekening", catat: "Mencatat transaksi",
   anggaran: "Mengatur kas dan anggaran", rekonsiliasi: "Rekonsiliasi dan mutasi", konfigurasi: "Mengatur aplikasi",

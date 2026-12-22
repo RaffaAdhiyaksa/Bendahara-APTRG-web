@@ -7,7 +7,7 @@ import type { uploadStartSchema } from "@/lib/schema";
 import { md5, randomToken, sha256 } from "./crypto";
 import { secureCookies } from "./env";
 import { AppError, must } from "./http";
-import { requireStaff } from "./staff";
+import { requireTreasurer } from "./staff";
 import { serviceClient } from "./supabase";
 
 export type Scope = "baru" | "revisi" | "staf";
@@ -23,7 +23,7 @@ export async function findSession(scope: Scope): Promise<Session | null> {
   if (!token) return null;
   const { data: s } = await serviceClient().from("upload_sessions").select("id, transaction_id, created_by, expires_at").eq("token_hash", sha256(token)).maybeSingle();
   if (!s || new Date(s.expires_at) < new Date() || (scope === "revisi") !== (s.transaction_id !== null)) return null;
-  if (scope === "staf" ? s.created_by !== (await requireStaff()).id : s.created_by !== null) return null;
+  if (scope === "staf" ? s.created_by !== (await requireTreasurer()).id : s.created_by !== null) return null;
   return s;
 }
 export async function requireSession(scope: Scope): Promise<Session> {
@@ -37,7 +37,7 @@ async function ensureSession(scope: Scope): Promise<Session> {
   if (scope === "revisi") return requireSession(scope);
   const token = randomToken();
   const row = await must(serviceClient().from("upload_sessions").insert({
-    token_hash: sha256(token), created_by: scope === "staf" ? (await requireStaff()).id : null,
+    token_hash: sha256(token), created_by: scope === "staf" ? (await requireTreasurer()).id : null,
     expires_at: new Date(Date.now() + HOURS[scope] * 3600_000).toISOString(),
   }).select("id, transaction_id, created_by").single());
   await setSessionCookie(scope, token);

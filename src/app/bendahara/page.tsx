@@ -24,9 +24,10 @@ export default async function Page() {
   return (
     <>
       <RefreshOnReturn />
-      <PageTitle sub={`Periode ${s.period}`} action={<Link href="/bendahara/catat" className={buttonClass()}><Plus size={18} aria-hidden />Catat transaksi</Link>}>Beranda</PageTitle>
+      <PageTitle sub={`Periode ${s.period}`} action={staff.permissions.includes("catat") && <Link href="/bendahara/catat" className={buttonClass()}><Plus size={18} aria-hidden />Catat transaksi</Link>}>Beranda</PageTitle>
       <div className="space-y-5">
-        {!google && <Notice tone="tunggu" title="Google belum terhubung">Data aman di aplikasi ini, tapi belum disalin ke Sheets dan Drive. <Link href="/bendahara/integrasi" className="font-semibold underline underline-offset-4">Buka Integrasi</Link></Notice>}
+        {staff.role === "LIHAT" && <Notice tone="info">Akunmu hanya untuk melihat. Persetujuan dan pembayaran dikerjakan bendahara.</Notice>}
+        {!google && staff.role !== "LIHAT" && <Notice tone="tunggu" title="Google belum terhubung">Data aman di aplikasi ini, tapi belum disalin ke Sheets dan Drive. <Link href="/bendahara/integrasi" className="font-semibold underline underline-offset-4">Buka Integrasi</Link></Notice>}
         <ul className="grid gap-3 sm:grid-cols-3">
           {todo.map((t) => <li key={t.tab}><Link href={`/bendahara/pengajuan?tab=${t.tab}`} className={cx("flex min-h-16 items-center gap-3 rounded-2xl border bg-surface px-4 py-3 transition-colors hover:border-ink", t.n ? "border-ink" : "border-line text-body")}><span className="tabular font-display text-3xl font-bold">{t.n}</span><span className="text-sm font-semibold">{t.label}</span></Link></li>)}
         </ul>

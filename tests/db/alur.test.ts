@@ -102,6 +102,20 @@ describe("izin", () => {
       await expect(as(b2, sql)).rejects.toThrow(/permission denied/);
     }
   });
+  it("peran lihat saja membaca semua, tapi setiap tindakan ditolak dan tidak bisa diberi hak", async () => {
+    const lihat = await staff("LIHAT", "lihat-uji"), r = await submit(await payload());
+    await expect(summary(lihat)).resolves.toBeTruthy();
+    expect(await as(lihat, "select public.get_transaction($1)", [r.id])).toMatchObject({ code: r.code });
+    // Semua fungsi yang boleh dipanggil akun login, kecuali yang hanya membaca. Fungsi baru otomatis ikut diuji.
+    const fns = await q<{ name: string; args: number }>(`select p.proname as name, p.pronargs::int as args from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') and p.proname not in ('dashboard_summary', 'list_transactions', 'get_transaction', 'transaction_checks')`);
+    expect(fns.length).toBeGreaterThan(20);
+    for (const f of fns) await expect(as(lihat, `select public.${f.name}(${Array(f.args).fill("null").join(", ")})`), f.name).rejects.toThrow("TIDAK_BERWENANG|");
+    await expect(as(lihat, "update public.transactions set review_status = 'DISETUJUI' where id = $1", [r.id])).rejects.toThrow(/permission denied/);
+    await expect(as(lihat, "select account_cipher from public.transaction_secrets")).rejects.toThrow(/permission denied/);
+    await expect(as(b2, "select public.set_role_permission('LIHAT', 'tinjau', true)")).rejects.toThrow();
+    await expect(q("insert into public.role_permissions values ('LIHAT', 'bayar')")).rejects.toThrow(/check/);
+  });
   it("memisahkan hak B1 dan B2", async () => {
     const r = await submit(await payload());
     await expect(review(b1, r.id)).rejects.toThrow("TIDAK_BERWENANG|");

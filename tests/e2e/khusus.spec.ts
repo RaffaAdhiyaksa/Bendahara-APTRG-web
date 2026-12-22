@@ -135,6 +135,24 @@ test("Excel memakai kolom spreadsheet, tanpa rekening penuh dan tanpa rumus", as
   for (const h of ["Cap waktu", "Kebutuhan / Tim Lomba", "Nominal Harga (Rp)", "Rekening Tujuan", "INVOICE", "RB-2627-0001", "FW, RP, VTOL", "=1+1 &lt;uji&gt; &amp; lain", "••••0012"]) expect(all).toContain(h);
   expect(all).not.toMatch(/<f[ >]/);
 });
+test("peran lihat saja membuka semua halaman tanpa tombol tindakan, dan server menolaknya", async ({ browser }) => {
+  const c = await browser.newContext({ storageState: auth("lihat"), viewport: { width: 390, height: 844 } }), page = await c.newPage(), h = { origin: APP };
+  const { data: t } = await admin().from("transactions").select("id").eq("code", "RB-2627-0001").single();
+  for (const p of ["", "/pengajuan", "/riwayat", "/kas", "/mutasi", "/pengaturan", "/lainnya", "/integrasi", "/catat", `/transaksi/${t!.id}`]) {
+    await page.goto(`/bendahara${p}`);
+    await sehat(page, `lihat saja ${p || "beranda"}`);
+    await expect(page.getByRole("main").getByRole("button", { name: /Setujui|Tolak|Minta revisi|Proses|Ambil|Siapkan pesan|WhatsApp|Ubah|Tambah|Catat|Impor|Sinkron|Pratinjau|Batalkan|Verifikasi$/ })).toHaveCount(0);
+  }
+  await page.goto("/bendahara/lainnya");
+  await expect(page.getByRole("link", { name: "Kas dan anggaran" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Catat transaksi|Integrasi/ })).toHaveCount(0);
+  const post = (path: string, data: object) => c.request.post(`${APP}/api/bendahara/${path}`, { headers: h, data });
+  expect((await post("kabari", { id: t!.id })).status()).toBe(403);
+  expect((await post("rekening", { id: t!.id })).status()).toBe(403);
+  for (const action of ["sinkron", "pratinjau", "siapkan", "putuskan", "baca_form"]) expect((await post("integrasi", { action })).status(), action).toBe(403);
+  expect((await post("aksi/review", { p_id: t!.id, p_version: 1, p_decision: "SETUJUI" })).status()).toBe(403);
+  expect((await c.request.get(`${APP}/api/bendahara/ekspor?format=xlsx`)).status()).toBe(200);
+});
 test("percobaan berulang dibatasi", async ({ request }) => {
   const codes = [];
   for (let i = 0; i < 22; i++) codes.push((await request.post("/api/status", { headers: { origin: APP, "x-real-ip": "10.9.9.2" }, data: { link: `RB-2627-9999.${"B".repeat(32)}` } })).status());

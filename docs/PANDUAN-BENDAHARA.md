@@ -20,7 +20,9 @@ Aplikasi tidak mentransfer uang. WhatsApp juga tidak terkirim otomatis: anggota 
 | Rekonsiliasi, mutasi bank, jurnal pembalik | tidak | ya |
 | Kas masuk, saldo awal, anggaran, pengaturan | tidak | ya |
 
-Hak bisa diubah di Pengaturan. Aturannya dijaga di database, bukan hanya di tombol.
+Peran ketiga, **Lihat saja**, membuka semua halaman, bukti, dan unduhan Excel tanpa bisa mengubah apa pun. Peran ini tidak melihat rekening penuh, tidak bisa mengambil link status pemohon, dan tidak bisa diberi hak tambahan.
+
+Hak B1 dan B2 bisa diubah di Pengaturan. Aturannya dijaga di database, bukan hanya di tombol.
 
 ## Batas pengajuan 5 hari
 

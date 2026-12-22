@@ -128,7 +128,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             {t.payment_status === "DIPROSES" && !mine && <div className="mt-4 space-y-3"><Notice tone="info">{t.claimed_by_name} sedang memproses pembayaran ini.</Notice>
               {can("bayar") && <ActionDialog action="release" label="Ambil alih" title="Lepas dari bendahara lain?" description={`Tanyakan dulu ke ${t.claimed_by_name} dan cek mutasi bank. Transfer mungkin sudah terkirim.`} args={{ p_id: t.id }} fields={[{ name: "p_reason", label: "Alasan", type: "textarea" }]} submit="Lepas" variant="bahaya" />}</div>}
           </Card>
-          {t.kind === "REIMBURSE" && !openReview && !mine && (
+          {t.kind === "REIMBURSE" && !openReview && !mine && staff.permissions.length > 0 && (
             <Card title="Kabari pemohon">
               <p className="mb-3 text-sm text-body">{told ? `Pesan sudah disiapkan ${told.actor}, ${waktu(told.at)}.` : "Pesan dan link statusnya sudah terisi. Kamu tinggal menekan Kirim di WhatsApp."}</p>
               <NotifyButton id={t.id} hasWa={!!t.contact_wa} primary={news && !told} />

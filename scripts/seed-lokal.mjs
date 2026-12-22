@@ -22,7 +22,8 @@ async function staff(username, name, role) {
 }
 const b1 = await staff("b1.demo", "Bendahara Satu (demo)", "B1");
 const b2 = await staff("b2.demo", "Bendahara Dua (demo)", "B2");
-console.log("Akun lokal siap: b1.demo dan b2.demo. Password ada di scripts/seed-lokal.mjs.");
+await staff("lihat.demo", "Pengamat (demo)", "LIHAT");
+console.log("Akun lokal siap: b1.demo, b2.demo, dan lihat.demo. Password ada di scripts/seed-lokal.mjs.");
 if ((await admin.from("transactions").select("id").eq("buyer_name", "Contoh Satu").limit(1)).data?.length) { console.log("Data contoh sudah ada."); process.exit(0); }
 
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());

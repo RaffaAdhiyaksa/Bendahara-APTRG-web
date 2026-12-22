@@ -20,7 +20,7 @@ export async function as<T = unknown>(who: Who, sql: string, args: unknown[] = [
     return (r.rows[0] ? Object.values(r.rows[0])[0] : null) as T;
   } catch (e) { await c.query("rollback"); throw e; } finally { c.release(); }
 }
-export async function staff(role: "B1" | "B2", name: string) {
+export async function staff(role: "B1" | "B2" | "LIHAT", name: string) {
   const [u] = await q<{ id: string }>("insert into auth.users (email) values ($1) returning id", [`${name}@uji.test`]);
   await q("insert into public.profiles (user_id, username, display_name, role) values ($1, $2, $3, $4)", [u!.id, name, `Uji ${name}`, role]);
   return { sub: u!.id };

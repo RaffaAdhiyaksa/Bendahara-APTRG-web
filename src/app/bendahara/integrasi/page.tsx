@@ -34,7 +34,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ h
             <p className="text-sm text-body">Terakhir tersinkron: {jobs[0]?.synced_at ? waktu(jobs[0].synced_at) : "belum pernah"}.</p>
             {errors.length > 0 && <Notice tone="buruk" title="Penyebab kegagalan terakhir">{errors.join(". ")}</Notice>}
             {!c && manage && (googleConfigured() ? <a href="/api/google/hubungkan" className={buttonClass()}>Hubungkan Google</a> : <Notice tone="tunggu">Kredensial OAuth Google belum diisi di server. Langkahnya ada di docs/INTEGRASI-GOOGLE.md.</Notice>)}
-            <IntegrationActions connected={!!c} ready={ready} masteran={masteran} manage={manage} pay={staff.permissions.includes("bayar")} />
+            {staff.permissions.length > 0 && <IntegrationActions connected={!!c} ready={ready} masteran={masteran} manage={manage} pay={staff.permissions.includes("bayar")} />}
           </div>
         </Card>
         <Card title="Masteran lama" action={<Badge tone="tunggu">Menunggu integrasi Masteran</Badge>}>

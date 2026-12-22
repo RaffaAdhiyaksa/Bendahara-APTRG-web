@@ -4,7 +4,7 @@ import { cache } from "react";
 import { AppError } from "./http";
 import { sessionClient } from "./supabase";
 
-export type Staff = { id: string; name: string; username: string; role: "B1" | "B2"; permissions: string[]; mfa: "tidak_ada" | "perlu_kode" | "terverifikasi" };
+export type Staff = { id: string; name: string; username: string; role: "B1" | "B2" | "LIHAT"; permissions: string[]; mfa: "tidak_ada" | "perlu_kode" | "terverifikasi" };
 
 export const getStaff = cache(async (): Promise<Staff | null> => {
   const db = await sessionClient();
@@ -22,6 +22,12 @@ export const getStaff = cache(async (): Promise<Staff | null> => {
 });
 export async function requireStaffPage(): Promise<Staff> {
   return (await getStaff()) ?? redirect("/masuk");
+}
+/** Untuk tindakan milik semua bendahara. Akun tanpa satu pun hak, yaitu peran lihat saja, ditolak. */
+export async function requireTreasurer(): Promise<Staff> {
+  const s = await requireStaff();
+  if (!s.permissions.length) throw new AppError("TIDAK_BERWENANG", "Akunmu hanya bisa melihat.", 403);
+  return s;
 }
 export async function requireStaff(permission?: string): Promise<Staff> {
   const s = await getStaff();
