@@ -5,13 +5,14 @@ import { ApiError, messageOf, post } from "@/lib/client";
 import { ACCEPTED_MIME, FILE_KIND, type FileKind, fitScale, MAX_FILE_BYTES, MAX_PDF_BYTES, PDF_TOO_BIG } from "@/lib/domain";
 import { Button, cx } from "./ui";
 
+const UNREADABLE = "Foto ini tidak bisa dibuka di perangkatmu. Unggah screenshot fotonya, atau pakai JPG, PNG, WebP, atau PDF.";
 export type Scope = "baru" | "revisi" | "staf";
 /** `id` tetap selama berkas ada di layar; `fileId` milik server dan berubah saat unggahan diulang. */
 export type Upload = { id: string; kind: FileKind; name: string; state: "unggah" | "periksa" | "siap" | "gagal"; progress: number; fileId?: string; preview?: string; error?: string; source?: File };
 
 /** Perkecil foto sebelum dikirim supaya hemat kuota, sekaligus membuang lokasi EXIF. Server mengecilkannya sekali lagi untuk disimpan. */
 async function compress(file: File): Promise<File> {
-  if (file.type === "application/pdf" || (file.type !== "image/jpeg" && file.size < 1_500_000)) return file;
+  if (file.type === "application/pdf" || (["image/png", "image/webp"].includes(file.type) && file.size < 1_500_000)) return file;
   const img = await createImageBitmap(file, { imageOrientation: "from-image" });
   const scale = fitScale(img.width, img.height, 2400, 1300);
   const canvas = document.createElement("canvas");
@@ -39,17 +40,24 @@ function put(url: string, file: File, onProgress: (n: number) => void) {
 export function useUploads(scope: Scope, initial: Upload[] = []) {
   const [files, setFiles] = useState<Upload[]>(initial);
   const previews = useRef<string[]>([]);
+  // Satu per satu sampai alamat unggah didapat: unggahan pertama membuat sesi yang dipakai berkas lain, dan HP tidak membuka banyak foto besar sekaligus.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => { const list = previews.current; return () => list.forEach((u) => URL.revokeObjectURL(u)); }, []);
   const patch = useCallback((id: string, p: Partial<Upload>) => setFiles((l) => l.map((f) => (f.id === id ? { ...f, ...p } : f))), []);
 
   const send = useCallback(async (id: string, kind: FileKind, source: File) => {
     patch(id, { state: "unggah", progress: 0, error: undefined, fileId: undefined });
     try {
-      let file: File;
-      try { file = await compress(source); } catch { throw new ApiError("BERKAS", "Foto tidak bisa dibaca. Pakai JPG, PNG, WebP, atau PDF."); }
-      if (file.type === "application/pdf" && file.size > MAX_PDF_BYTES) throw new ApiError("BERKAS", PDF_TOO_BIG);
-      if (file.size > MAX_FILE_BYTES) throw new ApiError("BERKAS", "Berkas lebih dari 10 MB.");
-      const s = await post<{ file_id: string; upload_url: string }>("/api/unggah/mulai", { scope, kind, name: file.name.slice(-150), mime: file.type, size: file.size });
+      const prepare = async () => {
+        let file: File;
+        try { file = await compress(source); } catch { throw new ApiError("BERKAS", UNREADABLE); }
+        if (file.type === "application/pdf" && file.size > MAX_PDF_BYTES) throw new ApiError("BERKAS", PDF_TOO_BIG);
+        if (file.size > MAX_FILE_BYTES) throw new ApiError("BERKAS", "Berkas lebih dari 10 MB.");
+        return { file, s: await post<{ file_id: string; upload_url: string }>("/api/unggah/mulai", { scope, kind, name: file.name.slice(-150), mime: file.type, size: file.size }) };
+      };
+      const ready = queue.current.then(prepare);
+      queue.current = ready.catch(() => { /* galatnya ditampilkan di berkasnya sendiri */ });
+      const { file, s } = await ready;
       await put(s.upload_url, file, (progress) => patch(id, { progress }));
       patch(id, { state: "periksa" });
       await post("/api/unggah/selesai", { scope, file_id: s.file_id });
@@ -59,7 +67,8 @@ export function useUploads(scope: Scope, initial: Upload[] = []) {
 
   const add = useCallback((kind: FileKind, list: FileList | File[]) => {
     const made = [...list].map((source): Upload => {
-      const ok = (ACCEPTED_MIME as readonly string[]).includes(source.type);
+      // Format foto lain, misalnya HEIC, dicoba diubah ke JPG. Yang tidak bisa dibuka browser ditolak dengan petunjuk.
+      const ok = (ACCEPTED_MIME as readonly string[]).includes(source.type) || source.type.startsWith("image/") || /\.(jpe?g|png|webp|hei[cf])$/i.test(source.name);
       const preview = ok && source.type !== "application/pdf" ? URL.createObjectURL(source) : undefined;
       if (preview) previews.current.push(preview);
       return { id: crypto.randomUUID(), kind, name: source.name, state: ok ? "unggah" : "gagal", progress: 0, preview, source: ok ? source : undefined, error: ok ? undefined : "Format belum didukung. Pakai JPG, PNG, WebP, atau PDF." };

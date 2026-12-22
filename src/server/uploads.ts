@@ -2,7 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import sharp from "sharp";
 import type { z } from "zod";
-import { fitScale, MAX_FILE_BYTES, MAX_PDF_BYTES, type Mime } from "@/lib/domain";
+import { fitScale, MAX_FILE_BYTES, MAX_PDF_BYTES, type Mime, STORAGE_LIMIT, type StorageUsage } from "@/lib/domain";
 import type { uploadStartSchema } from "@/lib/schema";
 import { md5, randomToken, sha256 } from "./crypto";
 import { secureCookies } from "./env";
@@ -46,6 +46,9 @@ async function ensureSession(scope: Scope): Promise<Session> {
 
 export async function startUpload(scope: Scope, input: z.infer<typeof uploadStartSchema>) {
   const db = serviceClient();
+  // Sisa 5% disimpan untuk bendahara. Kalau jatahnya sampai terlampaui, seluruh web bisa ikut dibatasi penyedia.
+  const usage: StorageUsage = await must(db.rpc("storage_usage"));
+  if (scope !== "staf" && usage.bytes > STORAGE_LIMIT * 0.95) throw new AppError("PENYIMPANAN_PENUH", "Penyimpanan bukti sedang penuh. Kabari bendahara, lalu coba lagi nanti.", 507);
   const session = await ensureSession(scope);
   const { count } = await db.from("files").select("id", { count: "exact", head: true }).eq("upload_session_id", session.id);
   if ((count ?? 0) >= 70) throw new AppError("TERLALU_SERING", "Batas 70 berkas per sesi sudah tercapai.", 429);

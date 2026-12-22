@@ -99,6 +99,26 @@ test("pengajuan kedua memakai rekening tersimpan, lalu bisa dibatalkan", async (
   await expect(kartu.getByRole("heading", { name: "Dibatalkan" })).toBeVisible();
   await sehat(page, "status dibatalkan");
 });
+test("beberapa nota dipilih sekaligus, dan klik tidak meleset setelah isian salah diperbaiki", async ({ page }) => {
+  await page.goto("/");
+  await maju(page, "Lanjut");
+  await expect(page.getByText("Isi kebutuhan minimal 3 karakter.")).toBeVisible();
+  await page.getByLabel("Nama pembeli").fill("Uji banyak nota");
+  await page.getByLabel(/^Nomor WhatsApp/).fill("0812 0000 0000");
+  await page.getByLabel("Kebutuhan").fill("Uji unggah");
+  await expect(page.getByText("Isi kebutuhan minimal 3 karakter.")).toBeHidden();
+  await page.getByRole("checkbox", { name: "FW", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "FW", exact: true })).toBeChecked();
+  await expect(page.getByText("Pilih minimal satu tim.")).toBeHidden();
+  await page.getByRole("button", { name: "Hari ini" }).click();
+  await expect(page.getByText("Isi tanggal.")).toBeHidden();
+  await maju(page, "Lanjut");
+  await page.getByLabel("Berkas Nota pembelian", { exact: true }).setInputFiles(await Promise.all([1, 2, 3, 4].map((n) => photo(`nota-${n}.jpg`))));
+  await page.getByLabel("Berkas Screenshot ACC kapten", { exact: true }).setInputFiles(await photo("acc.jpg"));
+  await expect(page.getByText("Terunggah")).toHaveCount(5);
+  await page.getByLabel("Berkas Invoice tambahan (opsional)", { exact: true }).setInputFiles({ name: "foto.heic", mimeType: "image/heic", buffer: Buffer.from("bukan foto") });
+  await expect(page.getByText("Foto ini tidak bisa dibuka di perangkatmu.")).toBeVisible();
+});
 test("jumlah barang bisa dikecilkan, lebih dari tiga tim, dan bank dipilih dari dropdown", async ({ page }) => {
   await page.goto("/");
   await isiPembelian(page, { nama: "Uji form", kebutuhan: "Cek revisi form", tim: ["FW", "RP", "VTOL", "LELA", "UMUM"], tanggal: wib(0) });
@@ -167,11 +187,15 @@ test("peran lihat saja membuka semua halaman tanpa tombol tindakan, dan server m
   expect((await post("aksi/review", { p_id: t!.id, p_version: 1, p_decision: "SETUJUI" })).status()).toBe(403);
   expect((await c.request.get(`${APP}/api/bendahara/ekspor?format=xlsx`)).status()).toBe(200);
 });
-test("percobaan berulang dibatasi", async ({ request }) => {
-  const codes = [];
-  for (let i = 0; i < 22; i++) codes.push((await request.post("/api/status", { headers: { origin: APP, "x-real-ip": "10.9.9.2" }, data: { link: `RB-2627-9999.${"B".repeat(32)}` } })).status());
-  expect(codes.slice(0, 20)).not.toContain(429);
-  expect(codes.slice(20)).toEqual([429, 429]);
+test("tebakan password dan nomor WA dibatasi, tanpa mengunci orang lain", async ({ request }) => {
+  const kirim = async (url: string, ip: string, data: object) => (await request.post(url, { headers: { origin: APP, "x-real-ip": ip }, data })).status();
+  const username = `tebak.${Date.now()}`, kode = `RB-2627-${10_000 + (Date.now() % 80_000)}`, masuk = (ip: string) => kirim("/api/masuk", ip, { username, password: "salah-semua-123" });
+  const login = [], wa = [];
+  for (let i = 0; i < 11; i++) login.push(await masuk("10.9.9.2"));
+  expect(login).toEqual([...Array(10).fill(401), 429]);
+  expect(await masuk("10.9.9.3")).toBe(401);
+  for (let i = 0; i < 11; i++) wa.push(await kirim("/api/status", "10.9.9.4", { code: kode, wa: `0812000000${10 + i}` }));
+  expect(wa).toEqual([...Array(10).fill(404), 429]);
 });
 test("berkas palsu ditolak dan bisa dihapus", async ({ page }) => {
   await page.goto("/");

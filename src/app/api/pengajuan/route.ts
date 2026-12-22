@@ -7,7 +7,7 @@ import { requireSession } from "@/server/uploads";
 
 export const maxDuration = 60;
 export const POST = mutation(async (raw, req) => {
-  await rateLimit("kirim", clientKey(req), 20, 3600);
+  await rateLimit("kirim", clientKey(req), 200, 3600);
   const data = guestSubmitSchema.parse(raw);
   const session = await requireSession("baru");
   const result = await submitGuest(data, session.id);

@@ -6,7 +6,7 @@ import { clientKey, mutation, must, rateLimit } from "@/server/http";
 import { serviceClient } from "@/server/supabase";
 
 export const POST = mutation(async (raw, req) => {
-  await rateLimit("lacak", clientKey(req), 20, 600);
+  await rateLimit("lacak", clientKey(req), 200, 600);
   const { code } = codeSchema.parse(raw);
   await must(serviceClient().rpc("withdraw_guest", { p_code: code, p_hash: await deviceHash(code) }));
   after(syncQuietly);

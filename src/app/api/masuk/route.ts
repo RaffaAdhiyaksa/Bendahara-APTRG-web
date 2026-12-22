@@ -6,8 +6,11 @@ import { serviceClient, sessionClient } from "@/server/supabase";
 export const POST = mutation(async (raw, req) => {
   const { username, password } = loginSchema.parse(raw);
   const who = hmac("username", username.toLowerCase()).toString("base64url").slice(0, 22);
-  await rateLimit("masuk-ip", clientKey(req), 20, 900);
-  await rateLimit("masuk-akun", who, 10, 900);
+  const ip = clientKey(req);
+  await rateLimit("masuk-ip", ip, 60, 900);
+  await rateLimit("masuk-akun-ip", `${who}:${ip}`, 10, 900);
+  // Longgar untuk satu akun dari semua alamat, supaya orang iseng tidak bisa mengunci akun bendahara.
+  await rateLimit("masuk-akun", who, 100, 900);
   const admin = serviceClient();
   const email = await must(admin.rpc("login_email", { p_username: username }));
   // Username tidak dikenal tetap melewati pemeriksaan password, agar waktu responsnya serupa.

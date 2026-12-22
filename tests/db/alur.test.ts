@@ -106,6 +106,9 @@ describe("izin", () => {
     const lihat = await staff("LIHAT", "lihat-uji"), r = await submit(await payload());
     await expect(summary(lihat)).resolves.toBeTruthy();
     expect(await as(lihat, "select public.storage_usage()")).toMatchObject({ files: expect.any(Number), bytes: expect.any(Number) });
+    await q("insert into storage.objects (bucket_id, name, metadata, created_at) values ('bukti', 'tak-tercatat', '{\"size\": 2048}', now() - interval '2 days'), ('bukti', 'baru', '{\"size\": 1024}', now()), ('lain', 'x', '{\"size\": 9}', now() - interval '2 days')");
+    expect(await as(lihat, "select public.storage_usage()")).toEqual({ files: 2, bytes: 3072 });
+    expect(await q("select * from public.stray_objects() s")).toEqual([{ s: "tak-tercatat" }]);
     await expect(as({ sub: randomUUID() }, "select public.storage_usage()")).rejects.toThrow("TIDAK_BERWENANG|");
     expect(await as(lihat, "select public.get_transaction($1)", [r.id])).toMatchObject({ code: r.code });
     // Semua fungsi yang boleh dipanggil akun login, kecuali yang hanya membaca. Fungsi baru otomatis ikut diuji.

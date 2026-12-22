@@ -21,6 +21,7 @@ export default async function setup() {
     create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
     create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt() ->> 'sub')::uuid $$;
     create schema storage;
+    create table storage.objects (bucket_id text, name text, metadata jsonb, created_at timestamptz default now());
     create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     grant usage on schema public to anon, authenticated, service_role;`);
   for (const f of readdirSync("supabase/migrations").sort()) await db.query(readFileSync(`supabase/migrations/${f}`, "utf8"));

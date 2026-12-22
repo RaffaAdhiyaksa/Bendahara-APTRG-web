@@ -77,4 +77,4 @@ Google Form tetap jadi cadangan bila web tidak bisa dibuka. Satu pembelian cukup
 
 ## Penyimpanan bukti
 
-Foto dikecilkan otomatis sebelum disimpan, dan tulisan kecil di nota tetap terbaca. PDF tidak dikecilkan, jadi batasnya 3 MB. Pemakaian dan perkiraan sisa berkas ada di **Pengaturan > Penyimpanan bukti**. Beranda memberi peringatan mulai 80%.
+Foto dikecilkan otomatis sebelum disimpan, dan tulisan kecil di nota tetap terbaca. PDF tidak dikecilkan, jadi batasnya 3 MB. Pemakaian dan perkiraan sisa berkas ada di **Pengaturan > Penyimpanan bukti**. Beranda memberi peringatan mulai 80%. Mulai 95%, unggahan anggota ditolak dulu, sedangkan bendahara masih bisa mengunggah bukti transfer.

@@ -83,7 +83,7 @@ export async function syncQuietly() {
   try { await runSync(); } catch (e) { console.error("[sinkron]", e instanceof GoogleError ? e.message : "gagal"); }
 }
 
-/** Pembersihan harian: unggahan yatim > 24 jam, dan berkas sementara yang salinan Drive-nya sudah cocok > 7 hari. */
+/** Pembersihan harian: unggahan yatim > 24 jam, objek tanpa catatan, dan berkas sementara yang salinan Drive-nya sudah cocok > 7 hari. */
 export async function cleanup(injected?: GoogleApi) {
   const db = serviceClient();
   const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -92,6 +92,9 @@ export async function cleanup(injected?: GoogleApi) {
     const { error } = await db.storage.from("bukti").remove(orphans.map((f) => f.storage_path));
     if (!error) await db.from("files").delete().in("id", orphans.map((f) => f.id)).is("transaction_id", null);
   }
+  // Alamat unggah masih berlaku setelah berkasnya diproses atau dihapus, jadi bisa ada objek yang tidak tercatat.
+  const { data: stray } = await db.rpc("stray_objects") as { data: string[] | null };
+  if (stray?.length) await db.storage.from("bukti").remove(stray);
   const c = await getConnection();
   const api = injected ?? (c ? googleApi(c) : null);
   let cleared = 0;
@@ -106,5 +109,5 @@ export async function cleanup(injected?: GoogleApi) {
   }
   await db.from("upload_sessions").delete().lt("expires_at", ago(24));
   await db.from("rate_limits").delete().lt("window_start", ago(48));
-  return { orphans: orphans?.length ?? 0, cleared };
+  return { orphans: orphans?.length ?? 0, stray: stray?.length ?? 0, cleared };
 }

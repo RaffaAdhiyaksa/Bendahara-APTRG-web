@@ -8,7 +8,7 @@
 | Unit | 25 dari 25 |
 | Aturan database di Postgres asli | 40 dari 40 |
 | Sinkronisasi: Supabase lokal asli, Google tiruan | 6 dari 6 |
-| E2E di Chrome | 31 dari 31 |
+| E2E di Chrome | 32 dari 32 |
 | Cadangan lalu pemulihan ke database lain | Jumlah transaksi, berkas, akun, dan kas sama |
 
 E2E juga mencakup link status pribadi, perangkat lain, pakai ulang rekening, pembatalan, dan batas tebakan nomor WA. Ada dua alur penuh di 360, 390, 768, dan 1366 px: tanpa geser mendatar, pemeriksaan otomatis WCAG A/AA di setiap halaman, keyboard, input kamera, koneksi lambat, unggahan putus, respons hilang, akses tamu, lintas situs, undangan, MFA, dan impor mutasi.
@@ -24,3 +24,7 @@ Bug yang ditemukan lewat uji lalu diperbaiki: tanda terima kosong setelah kirim,
 - HP sungguhan, Safari/iOS, Firefox, dan pembaca layar. Kamera diuji lewat atribut input, bukan kamera fisik.
 - Format CSV dari bank yang dipakai APTRG. Pengujian memakai contoh buatan.
 - Isi Google Forms, Apps Script, dan trigger lama.
+
+## Uji beban lokal (23 Desember 2026)
+
+Database lokal diisi sekitar 2.000 transaksi fiktif: 8.000 barang, 8.000 catatan berkas, dan 7.900 catatan audit. Isinya 23 MB dari jatah 500 MB. Semua halaman bendahara menjawab di bawah 0,1 detik, CSV 0,2 detik, dan Excel 1,3 detik. Angka ini dari komputer pengembang, jadi di internet ditambah waktu jaringan.

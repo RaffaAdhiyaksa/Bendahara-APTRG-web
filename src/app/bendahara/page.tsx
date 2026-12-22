@@ -39,9 +39,9 @@ export default async function Page() {
             <Link href="/bendahara/kas" className="inline-flex min-h-11 items-center self-start font-semibold underline underline-offset-4">Lihat buku kas</Link>
           </div>
           <dl className="tabular space-y-2.5 border-t border-white/15 p-6 text-sm sm:p-7 md:border-l md:border-t-0">
-            {rows.map(([k, v, sign]) => <div key={k} className="flex justify-between gap-4"><dt className="text-white/80">{k}</dt><dd>{sign ? `${sign} ` : ""}{rupiah(v)}</dd></div>)}
+            {rows.map(([k, v, sign]) => <div key={k} className="flex justify-between gap-4"><dt className="text-white/80">{k}</dt><dd className="shrink-0 whitespace-nowrap">{sign ? `${sign} ` : ""}{rupiah(v)}</dd></div>)}
             <div className="flex justify-between gap-4 border-t border-white/25 pt-2.5 text-base font-bold"><dt>Saldo kas</dt><dd data-testid="kas">{rupiah(s.cash)}</dd></div>
-            <div className="flex justify-between gap-4"><dt className="text-white/80">Tagihan belum dibayar ({s.owed_count})</dt><dd>− {rupiah(s.owed)}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-white/80">Tagihan belum dibayar ({s.owed_count})</dt><dd className="shrink-0 whitespace-nowrap">− {rupiah(s.owed)}</dd></div>
           </dl>
         </section>
         <Card title="Anggaran per tim" action={<p className="flex flex-wrap gap-4 text-xs text-body" aria-hidden><span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-primary" />Dibayar</span><span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-[#e39aa0]" />Disetujui, belum dibayar</span></p>}>

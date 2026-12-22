@@ -83,8 +83,11 @@ test("impor mutasi: pemetaan, pratinjau, duplikat, cocokkan manual, dan kas teta
   const csv = `Tgl;Uraian;No Ref;Debet;Kredit\n${wib(0).split("-").reverse().join("/")};SETORAN ${ref};${ref};;${n.toLocaleString("id-ID")},00\nrusak;x;;1;\n`;
   const impor = async () => {
     await page.goto("/bendahara/mutasi");
-    await page.getByLabel("Berkas CSV mutasi").setInputFiles({ name: `${ref}.csv`, mimeType: "text/csv", buffer: Buffer.from(csv) });
-    await expect(page.getByText("1 baris tidak ikut diimpor")).toBeVisible();
+    // Diulang karena berkas bisa masuk sebelum halaman selesai aktif; orang baru bisa memilih berkas setelah tombolnya aktif.
+    await expect(async () => {
+      await page.getByLabel("Berkas CSV mutasi").setInputFiles({ name: `${ref}.csv`, mimeType: "text/csv", buffer: Buffer.from(csv) });
+      await expect(page.getByText("1 baris tidak ikut diimpor")).toBeVisible({ timeout: 2000 });
+    }).toPass();
     await page.getByRole("button", { name: "Impor 1 mutasi" }).click();
   };
   await impor();

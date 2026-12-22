@@ -7,7 +7,7 @@ import { serviceClient } from "@/server/supabase";
 
 /** Link pribadi membuka status dan membuat perangkat mengingatnya. Kode dan nomor WA hanya bisa membaca status. */
 export const POST = mutation(async (raw, req): Promise<Status> => {
-  await rateLimit("lacak", clientKey(req), 20, 600);
+  await rateLimit("lacak", clientKey(req), 200, 600);
   const db = serviceClient();
   if (raw && typeof raw === "object" && "link" in raw) {
     const [code, token] = linkSchema.parse(raw).link.split(".") as [string, string];
@@ -17,6 +17,7 @@ export const POST = mutation(async (raw, req): Promise<Status> => {
     return found;
   }
   const { code, wa } = lookupSchema.parse(raw);
+  await rateLimit("lacak-wa", clientKey(req), 60, 600);
   // Batas per kode juga, supaya nomor WA tidak bisa ditebak dari banyak alamat.
   await rateLimit("lacak-kode", hmac("kode", code).toString("base64url").slice(0, 22), 10, 3600);
   const found: Status | null = await must(db.rpc("track_by_wa", { p_code: code, p_wa: wa }));

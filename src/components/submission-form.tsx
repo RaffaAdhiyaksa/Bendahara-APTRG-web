@@ -95,11 +95,13 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
   const confirm = useRef<HTMLDialogElement>(null);
 
   const resolver: Resolver<FormValues> = (v, c, o) => (zodResolver(schemaFor(mode, kind, revision?.first_submitted_at, known) as never) as unknown as Resolver<FormValues>)(v, c, o);
-  const form = useForm<FormValues>({ defaultValues: start.values, mode: "onTouched", resolver });
+  const form = useForm<FormValues>({ defaultValues: start.values, mode: "onTouched", delayError: 250, resolver });
   const { register, control, setValue, getValues, trigger, reset, formState: { errors } } = form;
   const items = useFieldArray({ control, name: "items" });
   const v = useWatch({ control }) as FormValues;
 
+  // Pesan salah hilang begitu isiannya diubah, bukan saat pindah kolom. Kalau tidak, halaman bergeser di tengah klik berikutnya dan kliknya meleset.
+  useEffect(() => form.subscribe({ formState: { values: true }, callback: ({ name }) => { if (name && name !== "items" && form.getFieldState(name as FieldPath<FormValues>).error) void form.trigger(name as FieldPath<FormValues>); } }), [form]);
   // Draf hanya di tab ini, tanpa rekening dan foto, supaya isian selamat bila kamera menutup tab.
   useEffect(() => {
     if (mode !== "baru") return;

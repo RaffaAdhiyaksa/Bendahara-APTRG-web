@@ -88,7 +88,7 @@ export function PublicHeader({ period }: { period?: string }) {
         {period && <span className="tabular hidden text-sm text-white/75 md:block">Periode {period}</span>}
         <nav aria-label="Utama" className="flex items-center gap-1">
           <Link href="/status" className={cx(item, "text-white/90 hover:bg-white/10")}>Cek Status</Link>
-          <Link href="/masuk" className={cx(item, "bg-primary hover:bg-primary-dark")}><span className="sm:hidden">Masuk</span><span className="hidden sm:inline">Masuk Bendahara</span></Link>
+          <Link href="/masuk" className={cx(item, "hover:bg-white/15")}><span className="sr-only sm:not-sr-only">Masuk </span>Bendahara</Link>
         </nav>
       </div>
     </header>

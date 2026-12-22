@@ -19,7 +19,7 @@ export default async function Page() {
   const { id: period } = await must(db.from("periods").select("id").eq("active", true).single());
   const [s, incomes, budgets, ledger, history] = await Promise.all([
     must(db.rpc("dashboard_summary")) as Promise<{ cash: number; opening: number; teams: { id: string; name: string; budget: number }[] }>,
-    must(db.from("incomes").select("*").eq("period_id", period).order("created_at", { ascending: false }).limit(50)),
+    must(db.from("incomes").select("*").eq("period_id", period).order("created_at", { ascending: false }).limit(200)),
     must(db.from("budgets").select("amount").eq("period_id", period)),
     must(db.from("ledger_entries").select("*, payments(transactions(id, code, buyer_name)), incomes(source)").eq("period_id", period).order("created_at", { ascending: false }).limit(100)) as unknown as Promise<Entry[]>,
     must(db.from("audit_log").select("id, at, actor_label, entity_id, detail").eq("entity", "anggaran").like("entity_id", `${period}:%`).order("id", { ascending: false }).limit(20)),

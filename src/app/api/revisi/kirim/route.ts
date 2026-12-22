@@ -8,7 +8,7 @@ import { requireSession } from "@/server/uploads";
 
 export const maxDuration = 60;
 export const POST = mutation(async (raw, req) => {
-  await rateLimit("kirim", clientKey(req), 20, 3600);
+  await rateLimit("kirim", clientKey(req), 200, 3600);
   const data = reviseSchema.parse(raw);
   const session = await requireSession("revisi");
   const { id: _id, ...receipt }: Receipt = await must(serviceClient().rpc("revise_guest", { p: toRpcPayload(data, session.id) }));

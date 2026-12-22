@@ -77,7 +77,7 @@ Bandingkan jumlah transaksi dan kas dengan Beranda. Baris "total tidak sama deng
 
 | Data | Lama simpan | Cara |
 | --- | --- | --- |
-| Unggahan yang tidak jadi dikirim | 24 jam | Otomatis, cron harian |
+| Unggahan yang tidak jadi dikirim atau tidak tercatat | 24 jam | Otomatis, cron harian |
 | Salinan sementara di Storage | 7 hari setelah salinan Drive cocok | Otomatis, hanya bila Drive terhubung |
 | Penghitung laju | 48 jam | Otomatis |
 | Transaksi, jurnal, audit, bukti | Usulan: periode berjalan + 1 tahun | Manual, setelah disetujui pengurus dan dicadangkan |
