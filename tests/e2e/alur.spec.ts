@@ -4,7 +4,7 @@ import { bukaTransaksi, isiPembelian, maju, photo, sehat, staffPage, unggah, wib
 test("reimburse: ajukan, revisi, setujui, bayar, lalu pemohon melihat Dibayar", async ({ page, browser }, info) => {
   const harga = 100_000 + (Date.now() % 90_000), rp = (n: number) => `Rp${n.toLocaleString("id-ID")}`;
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Ajukan Reimburse" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ajukan Pembelian" })).toBeVisible();
   await isiPembelian(page, { nama: `Uji ${info.project.name}`, kebutuhan: "Suku cadang uji", tim: ["FW", "RP", "VTOL"], tanggal: wib(1) });
   await sehat(page, "langkah 1");
   await maju(page, "Lanjut");
@@ -149,6 +149,74 @@ test("langsung: bendahara mencatat pembelian, muncul di riwayat sekali", async (
   await expect(b1.getByText(/^PL-2627-\d{4}$/).filter({ visible: true })).toHaveCount(1);
   await bukaTransaksi(b1, /PL-2627-/);
   await expect(b1.getByText("Terkonfirmasi", { exact: true })).toBeVisible();
+});
+
+test("langsung dari anggota: tanpa rekening, disetujui, lalu bendahara mencatat pembayarannya", async ({ page, browser }, info) => {
+  const harga = 300_000 + (Date.now() % 90_000);
+  await page.goto("/");
+  await page.getByRole("radio", { name: /Bendahara \(pembayaran langsung\)/ }).check();
+  await isiPembelian(page, { nama: `Anggota ${info.project.name}`, kebutuhan: "Alat uji langsung", tim: ["FW"], tanggal: wib(9) });
+  await expect(page.getByText("Pengajuan ini terlambat")).toHaveCount(0);
+  await sehat(page, "langsung langkah 1");
+  await maju(page, "Lanjut");
+  await unggah(page, "Berkas Nota pembelian", await photo("nota.jpg"));
+  await page.getByLabel("Nama barang").fill("Tang uji");
+  await page.getByLabel("Harga satuan").fill(String(harga));
+  await unggah(page, "Berkas Screenshot ACC kapten", await photo("acc.jpg"));
+  await maju(page, "Lanjut");
+  await expect(page.getByText("Dibayar langsung oleh bendahara")).toBeVisible();
+  await expect(page.getByLabel("Nomor rekening")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: /belum pernah diajukan/ }).check();
+  await sehat(page, "langsung konfirmasi");
+  await maju(page, "Periksa dan kirim");
+  await expect(page.getByRole("dialog")).not.toContainText("Ditransfer ke");
+  await page.getByRole("dialog").getByRole("button", { name: /Kirim/ }).click();
+  const kode = (await page.getByTestId("kode").textContent())!;
+  expect(kode).toMatch(/^PL-2627-\d{4}$/);
+  await expect(page.getByText(/Untuk bendahara:/)).toContainText("mengajukan pembelian langsung");
+
+  const b2 = await staffPage(browser, "b2", page);
+  await b2.goto("/bendahara/pengajuan");
+  await bukaTransaksi(b2, kode);
+  await expect(b2.getByRole("heading", { name: kode })).toBeVisible();
+  const url = b2.url();
+  await sehat(b2, "detail langsung");
+  await b2.getByRole("button", { name: "Minta revisi" }).click();
+  await b2.getByRole("dialog").getByLabel("Alasan untuk pemohon").fill("Tulis nama barang lengkap");
+  await b2.getByRole("button", { name: "Kirim permintaan" }).click();
+  await expect(b2.getByText("Perlu revisi", { exact: true })).toBeVisible(); // sudah tersimpan, bukan sekadar terketik di dialog
+
+  await page.goto("/status");
+  await page.getByRole("button", { name: "Perbaiki pengajuan" }).click();
+  await maju(page, "Lanjut");
+  await page.getByLabel("Nama barang").fill("Tang uji 6 inci");
+  await maju(page, "Lanjut");
+  await page.getByRole("checkbox", { name: /belum pernah diajukan/ }).check();
+  await maju(page, "Periksa dan kirim");
+  await page.getByRole("dialog").getByRole("button", { name: /Kirim/ }).click();
+  await expect(page.getByRole("heading", { name: "Revisi terkirim" })).toBeVisible();
+
+  await b2.goto(url);
+  await b2.getByRole("button", { name: "Setujui", exact: true }).click();
+  await b2.getByRole("dialog").getByRole("button", { name: "Setujui" }).click();
+  await expect(b2.getByText("Menunggu pembayaran oleh Bendahara 1.")).toBeVisible();
+  const b1 = await staffPage(browser, "b1", page);
+  await b1.goto(url);
+  await b1.getByRole("button", { name: "Catat pembayaran" }).click();
+  await b1.getByRole("dialog").getByRole("button", { name: "Ambil" }).click();
+  await expect(b1.getByText("Tidak ada transfer ke pemohon.")).toBeVisible();
+  await expect(b1.getByRole("button", { name: "Tampilkan rekening" })).toHaveCount(0);
+  await unggah(b1, "Berkas Bukti pembayaran", await photo("struk.jpg"));
+  await sehat(b1, "catat pembayaran langsung");
+  await b1.getByRole("button", { name: "Simpan pembayaran" }).click();
+  await expect(b1.getByText("Terkonfirmasi", { exact: true })).toBeVisible();
+
+  await page.goto("/status");
+  await expect(page.getByText(/Sudah dibayar langsung oleh bendahara/)).toBeVisible();
+  // Pengajuan berikutnya: nama terisi, dan rekening diminta karena belum pernah ada.
+  await page.goto("/");
+  await expect(page.getByLabel("Nama pembeli")).toHaveValue(`Anggota ${info.project.name}`);
+  await expect(page.getByRole("region", { name: "Pengajuanmu" })).toContainText(kode);
 });
 
 test("semua halaman bendahara bersih di ukuran ini", async ({ page, browser }) => {

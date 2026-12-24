@@ -1,17 +1,17 @@
 # Hasil uji
 
-22 Desember 2026, Windows 11, database lokal yang dibangun ulang dari migrasi, build produksi.
+24 Desember 2026, Windows 11, database lokal yang dibangun ulang dari migrasi, build produksi.
 
 | Pemeriksaan | Hasil |
 | --- | --- |
 | ESLint, TypeScript strict, build | Lulus |
-| Unit | 25 dari 25 |
-| Aturan database di Postgres asli | 40 dari 40 |
+| Unit | 26 dari 26 |
+| Aturan database di Postgres asli | 44 dari 44 |
 | Sinkronisasi: Supabase lokal asli, Google tiruan | 6 dari 6 |
-| E2E di Chrome | 32 dari 32 |
+| E2E di Chrome | 36 dari 36 |
 | Cadangan lalu pemulihan ke database lain | Jumlah transaksi, berkas, akun, dan kas sama |
 
-E2E juga mencakup link status pribadi, perangkat lain, pakai ulang rekening, pembatalan, dan batas tebakan nomor WA. Ada dua alur penuh di 360, 390, 768, dan 1366 px: tanpa geser mendatar, pemeriksaan otomatis WCAG A/AA di setiap halaman, keyboard, input kamera, koneksi lambat, unggahan putus, respons hilang, akses tamu, lintas situs, undangan, MFA, dan impor mutasi.
+E2E juga mencakup link status pribadi, perangkat lain, pakai ulang rekening, pembatalan, dan batas tebakan nomor WA. Ada tiga alur penuh (reimburse, pembayaran langsung dari anggota, dan catatan bendahara) di 360, 390, 768, dan 1366 px: tanpa geser mendatar, pemeriksaan otomatis WCAG A/AA di setiap halaman, keyboard, input kamera, koneksi lambat, unggahan putus, respons hilang, akses tamu, lintas situs, undangan, MFA, dan impor mutasi.
 
 Bug yang ditemukan lewat uji lalu diperbaiki: tanda terima kosong setelah kirim, tabel melebar di 768 px, Enter tidak melanjutkan form, area sentuh logo terlalu kecil, dan akun ber-MFA tidak bisa memulihkan password.
 

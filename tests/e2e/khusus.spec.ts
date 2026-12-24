@@ -270,7 +270,7 @@ test("langkah pertama bisa diselesaikan hanya dengan keyboard", async ({ page })
 });
 test("tombol sentuh di form minimal 44 px", async ({ page }) => {
   await page.goto("/");
-  const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("main button, main a, main label:has(input[type=checkbox]), main input:not([type=checkbox]):not([type=file]), header a")]
+  const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("main button, main a, main label:has(input[type=checkbox], input[type=radio]), main input:not([type=checkbox]):not([type=radio]):not([type=file]), header a")]
     .filter((e) => e.offsetParent && e.getBoundingClientRect().height < 43.5).map((e) => `${e.tagName} ${e.textContent || e.id} ${e.getBoundingClientRect().height}`));
   expect(small).toEqual([]);
   await sehat(page, "beranda");

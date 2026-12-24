@@ -62,26 +62,29 @@ export function normalizeWa(input: string): string | null {
   return /^628\d{7,12}$/.test(d) ? d : null;
 }
 
+/** Pembelian langsung (kode PL-) dibayar bendahara, jadi tidak punya rekening tujuan dan tidak kena batas 5 hari. */
+export const isDirect = (code: string) => code.startsWith("PL-");
+const jenis = (code: string) => (isDirect(code) ? "pembelian langsung" : "reimburse");
 export function whatsappMessage(p: { name: string; code: string; teams: string[]; purchaseDate: string; total: number; itemCount: number }) {
-  return `Halo Bendahara APTRG, saya ${p.name} mengajukan reimburse ${p.code} untuk ${p.teams.join(", ")} pada ${tanggal(p.purchaseDate)}. Total ${rupiah(p.total)} untuk ${p.itemCount} jenis barang. Mohon dicek di dashboard. Terima kasih.`;
+  return `Halo Bendahara APTRG, saya ${p.name} mengajukan ${jenis(p.code)} ${p.code} untuk ${p.teams.join(", ")} pada ${tanggal(p.purchaseDate)}. Total ${rupiah(p.total)} untuk ${p.itemCount} jenis barang. Mohon dicek di dashboard. Terima kasih.`;
 }
 /** Link status pribadi. Token ada di fragmen (#), jadi tidak ikut terkirim ke server atau log saat halaman dibuka. */
 export const statusLink = (origin: string, code: string, token: string) => `${origin}/status#${code}.${token}`;
 /** Kabar untuk pemohon sesuai keadaan pengajuannya. */
 export function newsMessage(p: { name: string; code: string; total: number; review: string; payment: string; reason: string | null; paidOn: string | null; link: string }) {
-  const isi = p.payment === "DIBAYAR" ? `sudah dibayar${p.paidOn ? ` pada ${tanggal(p.paidOn)}` : ""}. Silakan cek rekeningmu.`
+  const isi = p.payment === "DIBAYAR" ? `sudah dibayar${p.paidOn ? ` pada ${tanggal(p.paidOn)}` : ""}. ${isDirect(p.code) ? "Kamu tidak perlu melakukan apa-apa lagi." : "Silakan cek rekeningmu."}`
     : p.review === "PERLU_REVISI" ? `perlu diperbaiki. Catatan bendahara: ${p.reason ?? "-"} Buka link di bawah lalu tekan Perbaiki pengajuan.`
     : p.review === "DITOLAK" ? `tidak bisa disetujui. Alasan: ${p.reason ?? "-"}`
     : p.review === "DISETUJUI" ? "sudah disetujui dan sedang menunggu pembayaran."
     : "sudah masuk dan sedang ditinjau.";
-  return `Halo ${p.name}, reimburse ${p.code} sebesar ${rupiah(p.total)} ${isi}\n\nCek status: ${p.link}`;
+  return `Halo ${p.name}, ${jenis(p.code)} ${p.code} sebesar ${rupiah(p.total)} ${isi}\n\nCek status: ${p.link}`;
 }
 export const whatsappUrl = (phone: string, text: string) => `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 
 export type Status = {
   code: string; purpose?: string; total: number; is_late: boolean; submitted_at: string; updated_at: string; review_status: string; payment_status: string; reason: string | null; paid_on: string | null;
 };
-export type SavedProfile = { code: string; buyer_name: string; contact_wa: string | null; team_ids: string[]; bank: string; name: string; last4: string };
+export type SavedProfile = { code: string; buyer_name: string; contact_wa: string | null; team_ids: string[]; account: { bank: string; name: string; last4: string } | null };
 
 export type Tone = "netral" | "tunggu" | "baik" | "buruk" | "info";
 export const REVIEW: Record<string, { label: string; tone: Tone }> = {

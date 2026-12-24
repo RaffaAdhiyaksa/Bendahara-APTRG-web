@@ -8,7 +8,7 @@ const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakart
 const grotesk = Space_Grotesk({ subsets: ["latin"], variable: "--font-grotesk" });
 
 export const metadata: Metadata = {
-  title: { default: "Ajukan Reimburse | APTRG Finance", template: "%s | APTRG Finance" },
+  title: { default: "Ajukan Pembelian | APTRG Finance", template: "%s | APTRG Finance" },
   description: "Pengajuan reimburse dan pencatatan keuangan APTRG Telkom University.",
   robots: { index: false, follow: false },
   icons: { icon: "/favicon-32.png", apple: "/apple-touch-icon.png" },

@@ -36,17 +36,19 @@ export const recipientSchema = z.object({
   name: text(2, 80, "Isi nama pemilik rekening."),
 });
 
-export const trackingCode = z.string().trim().toUpperCase().regex(/^RB-\d{4}-\d{4,8}$/, "Kode berbentuk RB-2627-0001.");
-export const guestSubmitSchema = purchaseSchema.extend(evidenceSchema.shape).extend({
+export const trackingCode = z.string().trim().toUpperCase().regex(/^(RB|PL)-\d{4}-\d{4,8}$/, "Kode berbentuk RB-2627-0001 atau PL-2627-0001.");
+const guestBase = purchaseSchema.extend(evidenceSchema.shape).extend({ declared: z.literal(true, "Centang pernyataan dulu."), idempotency_key: uuid });
+export const guestReimburseSchema = guestBase.extend({
+  kind: z.literal("REIMBURSE"),
   // Nomor kosong berarti memakai rekening pengajuan lama (account_from) yang diingat perangkat ini.
   recipient: recipientSchema.extend({ account: z.union([z.literal(""), accountNumber]), account_from: trackingCode.optional() })
     .refine((r) => r.account !== "" || r.account_from, { path: ["account"], message: "Isi 6 sampai 20 angka." }),
-  declared: z.literal(true, "Centang pernyataan dulu."), idempotency_key: uuid,
 });
-export const reviseSchema = purchaseSchema.extend(evidenceSchema.shape).extend({
-  recipient: recipientSchema.extend({ account: z.union([z.literal(""), accountNumber]) }),
-  declared: z.literal(true, "Centang pernyataan dulu."), idempotency_key: uuid,
-});
+/** Pembelian langsung dibayar bendahara, jadi tidak meminta rekening. */
+export const guestSubmitSchema = z.discriminatedUnion("kind", [guestReimburseSchema, guestBase.extend({ kind: z.literal("LANGSUNG") })]);
+export const reviseRecipient = recipientSchema.extend({ account: z.union([z.literal(""), accountNumber]) });
+/** Rekening kosong hanya diterima database untuk pembelian langsung. */
+export const reviseSchema = guestBase.extend({ recipient: reviseRecipient.nullable() });
 
 export const paymentSchema = z.object({
   amount: money, paid_on: dateString, reference: optionalText(80), proof_file_id: z.uuid("Unggah bukti bayar."), note: optionalText(500),
@@ -62,7 +64,7 @@ export const recordSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-export const TRACK_LINK = /^RB-\d{4}-\d{4,8}\.[0-9A-Z]{32}$/;
+export const TRACK_LINK = /^(RB|PL)-\d{4}-\d{4,8}\.[0-9A-Z]{32}$/;
 export const codeSchema = z.object({ code: trackingCode });
 /** Link pribadi (kode.token) atau cadangannya, kode dan nomor WA. */
 export const linkSchema = z.object({ link: z.string().regex(TRACK_LINK, "Link status tidak lengkap. Salin ulang seluruh linknya.") });

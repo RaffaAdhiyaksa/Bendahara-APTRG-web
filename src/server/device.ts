@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import type { SavedProfile, Status } from "@/lib/domain";
+import { isDirect, type SavedProfile, type Status } from "@/lib/domain";
 import { TRACK_LINK } from "@/lib/schema";
 import { trackingHash } from "./crypto";
 import { secureCookies } from "./env";
@@ -34,16 +34,16 @@ export async function deviceStatuses(): Promise<Status[]> {
   if (!list.length) return [];
   return must(serviceClient().rpc("track_many", { p: list.map((e) => ({ code: e.code, hash: trackingHash(e.token) })) }));
 }
-type Profile = SavedProfile & { cipher: string };
+type Profile = { code: string; buyer_name: string; contact_wa: string | null; team_ids: string[] | null; bank: string | null; name: string | null; last4: string | null; cipher: string | null };
 export async function profileOf(code: string): Promise<Profile> {
   const p: Profile | null = await must(serviceClient().rpc("guest_profile", { p_code: code, p_hash: await deviceHash(code) }));
   if (!p) throw new AppError("TIDAK_DITEMUKAN", "Data lama tidak ditemukan. Isi nomor rekeningnya.", 404);
   return p;
 }
-/** Isian awal dari pengajuan terbaru. Nomor rekening penuh tidak pernah dikirim ke browser. */
+/** Isian awal dari reimburse terbaru, karena pembelian langsung tidak punya rekening. Nomor rekening penuh tidak pernah dikirim ke browser. */
 export async function savedProfile(): Promise<SavedProfile | null> {
-  const last = (await entries())[0];
+  const list = await entries(), last = list.find((e) => !isDirect(e.code)) ?? list[0];
   if (!last) return null;
   const p = await profileOf(last.code).catch(() => null);
-  return p && { code: p.code, buyer_name: p.buyer_name, contact_wa: p.contact_wa, team_ids: p.team_ids ?? [], bank: p.bank, name: p.name, last4: p.last4 };
+  return p && { code: p.code, buyer_name: p.buyer_name, contact_wa: p.contact_wa, team_ids: p.team_ids ?? [], account: p.bank && p.name && p.last4 ? { bank: p.bank, name: p.name, last4: p.last4 } : null };
 }

@@ -23,7 +23,7 @@ type Tx = {
   items: Item[]; allocations: { team: string; amount: number }[]; files: { id: string; kind: string; name: string; mime: string; archived: boolean }[];
   payments: { id: string; method: string; amount: number; paid_on: string; reference: string | null; proof_file_id: string | null; proof_url: string | null; note: string | null; status: string; issues: string[]; resolution_reason: string | null; created_by_name: string }[];
   late_decision: { decision: string; amount: number | null; note: string } | null; similar: { id: string; code: string; buyer_name: string; purchase_date: string }[];
-  versions: { version: number; at: string; snapshot: { total: number; purchase_date: string; purpose: string; recipient_bank: string; recipient_last4: string; items: Item[] } }[];
+  versions: { version: number; at: string; snapshot: { total: number; purchase_date: string; purpose: string; recipient_bank: string | null; recipient_last4: string | null; items: Item[] } }[];
   timeline: { at: string; actor: string; action: string; detail: Record<string, unknown> }[]; sync: { status: string; synced_at: string | null; error: string | null } | null;
 };
 type Checks = { receipts: { id: string; code: string; buyer_name: string }[]; over_budget: { team: string; over: number }[] };
@@ -51,8 +51,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const latest = t.timeline.find((l) => EVENTS.includes(l.action)), told = latest?.action === "KABAR_DISIAPKAN" ? latest : null;
   const news = t.payment_status === "DIBAYAR" || ["PERLU_REVISI", "DITOLAK"].includes(t.review_status);
   const newAccount = t.timeline.some((l) => l.action === "DIREVISI" && l.detail.rekening_diganti === true);
-  const openReview = t.kind === "REIMBURSE" && t.review_status === "MENUNGGU";
-  const undoable = t.kind === "REIMBURSE" && t.review_status === "DISETUJUI" && t.payment_status === "BELUM_DIBAYAR";
+  // Diajukan anggota atau berupa reimburse: ditinjau dulu, baru dibayar. Selain itu bendahara mencatatnya sendiri.
+  const direct = t.kind === "LANGSUNG", request = !direct || !t.created_by_name;
+  const openReview = request && t.review_status === "MENUNGGU";
+  const undoable = request && t.review_status === "DISETUJUI" && t.payment_status === "BELUM_DIBAYAR";
   const mine = t.payment_status === "DIPROSES" && t.claimed_by === staff.id;
   const doubt = t.payments.find((p) => p.status === "PERLU_REKONSILIASI"), paid = t.payments.find((p) => p.status === "TERKONFIRMASI");
 
@@ -67,6 +69,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               <Data k="Tanggal beli">{tanggal(t.purchase_date)}</Data><Data k="Dikirim pertama kali">{waktu(t.first_submitted_at)}</Data>
               {t.contact_wa && <Data k="WhatsApp"><a className="tabular font-semibold underline underline-offset-4" href={`https://wa.me/${t.contact_wa}`} target="_blank" rel="noopener noreferrer">+{t.contact_wa}</a></Data>}
               {t.recipient_bank && <Data k="Rekening tujuan">{t.recipient_bank} <span className="tabular">•••• {t.recipient_last4}</span>, {t.recipient_name}</Data>}
+              {direct && request && <Data k="Cara bayar">Dibayar langsung oleh bendahara</Data>}
               {t.fund_source && <Data k="Sumber dana">{t.fund_source}</Data>}{t.created_by_name && <Data k="Dicatat oleh">{t.created_by_name}</Data>}
               {t.duplicate_note && <Data k="Catatan kemiripan">{t.duplicate_note}</Data>}
             </dl>
@@ -95,13 +98,13 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           <Card title="Lini masa">
             <ol className="space-y-4 border-l-2 border-line pl-4 text-sm">{t.timeline.map((l, i) => <li key={i}><p className="font-semibold">{ACTION[l.action] ?? l.action}</p><p className="tabular text-body">{waktu(l.at)}, {l.actor}</p>{typeof l.detail.alasan === "string" && <p className="mt-1 break-words">{l.detail.alasan}</p>}</li>)}</ol>
             {t.versions.length > 1 && <details className="mt-5 text-sm"><summary className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Versi sebelumnya</summary>
-              <ul className="space-y-4">{t.versions.slice(1).map((v) => <li key={v.version} className="rounded-xl bg-canvas p-4"><p className="tabular font-semibold">Versi {v.version}, {rupiah(v.snapshot.total)}, {waktu(v.at)}</p><p className="text-body">{v.snapshot.purpose}, dibeli {tanggal(v.snapshot.purchase_date)}, {v.snapshot.recipient_bank} •••• {v.snapshot.recipient_last4}</p><ul className="tabular mt-1.5">{v.snapshot.items.map((i, n) => <li key={n}>{i.name}, {i.qty} {i.unit} × {rupiah(i.unit_price)}</li>)}</ul></li>)}</ul></details>}
+              <ul className="space-y-4">{t.versions.slice(1).map((v) => <li key={v.version} className="rounded-xl bg-canvas p-4"><p className="tabular font-semibold">Versi {v.version}, {rupiah(v.snapshot.total)}, {waktu(v.at)}</p><p className="text-body">{v.snapshot.purpose}, dibeli {tanggal(v.snapshot.purchase_date)}{v.snapshot.recipient_bank && `, ${v.snapshot.recipient_bank} •••• ${v.snapshot.recipient_last4}`}</p><ul className="tabular mt-1.5">{v.snapshot.items.map((i, n) => <li key={n}>{i.name}, {i.qty} {i.unit} × {rupiah(i.unit_price)}</li>)}</ul></li>)}</ul></details>}
           </Card>
         </div>
 
         <div className="order-1 min-w-0 space-y-5 lg:sticky lg:top-6 lg:order-2">
           <Card>
-            <p className="text-sm text-body">Total {t.kind === "REIMBURSE" ? "yang diajukan" : "pembelian"}</p>
+            <p className="text-sm text-body">Total {request ? "yang diajukan" : "pembelian"}</p>
             <p className="tabular font-display text-3xl font-bold">{rupiah(t.total)}</p>
             {t.review_reason && <div className="mt-4"><Notice tone="tunggu" title="Catatan peninjau">{t.review_reason}</Notice></div>}
             {t.similar.length > 0 && <div className="mt-4"><Notice tone="tunggu" title="Mungkin ganda">Nominalnya sama dengan {t.similar.map((s, i) => <span key={s.id}>{i > 0 && ", "}<Link href={`/bendahara/transaksi/${s.id}`} className="font-semibold underline underline-offset-4">{s.code}</Link> ({s.buyer_name})</span>)}. Cek dulu sebelum menyetujui.</Notice></div>}
@@ -111,7 +114,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             {openReview && !can("tinjau") && <p className="mt-4 text-sm text-body">Menunggu ditinjau oleh bendahara yang berwenang.</p>}
             {openReview && can("tinjau") && (
               <div className="mt-5 grid gap-2">
-                <ActionDialog action="review" label="Setujui" title={`Setujui ${rupiah(t.total)}?`} description="Pengajuan masuk antrean pembayaran. Kas belum berkurang sampai transfer dicatat." args={{ ...args, p_decision: "SETUJUI" }} fields={twin ? [{ name: "p_reason", label: "Kenapa nota yang sama boleh dipakai?", type: "textarea" }] : undefined} submit="Setujui" variant="utama" className="w-full" />
+                <ActionDialog action="review" label="Setujui" title={`Setujui ${rupiah(t.total)}?`} description="Pengajuan masuk antrean pembayaran. Kas belum berkurang sampai pembayaran dicatat." args={{ ...args, p_decision: "SETUJUI" }} fields={twin ? [{ name: "p_reason", label: "Kenapa nota yang sama boleh dipakai?", type: "textarea" }] : undefined} submit="Setujui" variant="utama" className="w-full" />
                 <ActionDialog action="review" label="Minta revisi" title="Minta revisi" description="Pemohon melihat alasan ini di halaman Cek Status." args={{ ...args, p_decision: "MINTA_REVISI" }} fields={fix} submit="Kirim permintaan" className="w-full" />
                 <ActionDialog action="review" label="Tolak" title="Tolak pengajuan?" description="Pengajuan yang ditolak tidak bisa dibuka lagi." args={{ ...args, p_decision: "TOLAK" }} fields={reason} submit="Tolak" variant="bahaya" className="w-full" />
               </div>
@@ -119,8 +122,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             {t.review_status === "DISETUJUI" && t.payment_status === "BELUM_DIBAYAR" && (
               <div className="mt-5 grid gap-2">
                 {can("bayar") ? <>
-                  <ActionDialog action="claim" label="Proses pembayaran" title="Ambil pembayaran ini?" description="Bendahara lain tidak bisa memprosesnya sampai kamu selesai atau melepasnya." args={{ p_id: t.id, p_mode: "MANDIRI" }} submit="Ambil" variant="utama" className="w-full" />
-                  {settings.form_b1_enabled && <ActionDialog action="claim" label="Proses lewat form B1" title="Pakai form bukti transfer B1?" description="Bukti diisi di Google Form resmi, lalu hasilnya dibaca aplikasi. Jangan catat buktinya lagi di sini." args={{ p_id: t.id, p_mode: "FORM_B1" }} submit="Ambil" className="w-full" />}
+                  <ActionDialog action="claim" label={direct ? "Catat pembayaran" : "Proses pembayaran"} title="Ambil pembayaran ini?" description="Bendahara lain tidak bisa memprosesnya sampai kamu selesai atau melepasnya." args={{ p_id: t.id, p_mode: "MANDIRI" }} submit="Ambil" variant="utama" className="w-full" />
+                  {settings.form_b1_enabled && !direct && <ActionDialog action="claim" label="Proses lewat form B1" title="Pakai form bukti transfer B1?" description="Bukti diisi di Google Form resmi, lalu hasilnya dibaca aplikasi. Jangan catat buktinya lagi di sini." args={{ p_id: t.id, p_mode: "FORM_B1" }} submit="Ambil" className="w-full" />}
                 </> : <p className="text-sm text-body">Menunggu pembayaran oleh Bendahara 1.</p>}
                 {undoable && can("tinjau") && <ActionDialog action="review" label="Tarik persetujuan" title="Tarik persetujuan?" description="Pengajuan kembali ke pemohon untuk direvisi." args={{ ...args, p_decision: "MINTA_REVISI" }} fields={reason} submit="Tarik" variant="halus" className="w-full" />}
               </div>
@@ -128,13 +131,13 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             {t.payment_status === "DIPROSES" && !mine && <div className="mt-4 space-y-3"><Notice tone="info">{t.claimed_by_name} sedang memproses pembayaran ini.</Notice>
               {can("bayar") && <ActionDialog action="release" label="Ambil alih" title="Lepas dari bendahara lain?" description={`Tanyakan dulu ke ${t.claimed_by_name} dan cek mutasi bank. Transfer mungkin sudah terkirim.`} args={{ p_id: t.id }} fields={[{ name: "p_reason", label: "Alasan", type: "textarea" }]} submit="Lepas" variant="bahaya" />}</div>}
           </Card>
-          {t.kind === "REIMBURSE" && !openReview && !mine && staff.permissions.length > 0 && (
+          {request && !openReview && !mine && staff.permissions.length > 0 && (
             <Card title="Kabari pemohon">
               <p className="mb-3 text-sm text-body">{told ? `Pesan sudah disiapkan ${told.actor}, ${waktu(told.at)}.` : "Pesan dan link statusnya sudah terisi. Kamu tinggal menekan Kirim di WhatsApp."}</p>
               <NotifyButton id={t.id} hasWa={!!t.contact_wa} primary={news && !told} />
             </Card>
           )}
-          {mine && <Card title="Pembayaran"><PaymentPanel id={t.id} total={t.total} bank={t.recipient_bank!} holder={t.recipient_name!} last4={t.recipient_last4!} formUrl={t.payment_mode === "FORM_B1" ? formB1(t) : null} /></Card>}
+          {mine && <Card title="Pembayaran"><PaymentPanel id={t.id} total={t.total} recipient={direct ? null : { bank: t.recipient_bank!, holder: t.recipient_name!, last4: t.recipient_last4! }} formUrl={t.payment_mode === "FORM_B1" ? formB1(t) : null} /></Card>}
           {t.payments.length > 0 && (
             <Card title="Catatan pembayaran">
               <ul className="space-y-5 text-sm">{t.payments.map((p) => (
@@ -147,8 +150,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 <ActionDialog action="resolvePayment" label="Terima pembayaran" title="Terima pembayaran ini?" description="Kas berkurang sebesar nominal di bawah." args={{ p_payment: doubt.id, p_decision: "TERIMA" }} fields={[{ name: "p_amount", label: "Nominal yang benar-benar keluar", type: "money", value: doubt.amount }, { name: "p_reason", label: "Alasan", type: "textarea" }]} submit="Terima" variant="utama" className="w-full" />
                 <ActionDialog action="resolvePayment" label="Batalkan catatan" title="Batalkan catatan ini?" description="Hanya bila uangnya memang tidak keluar." args={{ p_payment: doubt.id, p_decision: "BATALKAN", p_amount: null }} fields={[{ name: "p_reason", label: "Alasan", type: "textarea" }]} submit="Batalkan catatan" variant="bahaya" className="w-full" /></div>
                 : <p className="mt-4 text-sm text-body">Menunggu keputusan rekonsiliasi dari Bendahara 2.</p>)}
-              {paid && can("rekonsiliasi") && <div className="mt-4 border-t border-line pt-4"><ActionDialog action="reversePayment" label="Buat jurnal pembalik" title="Balik pembayaran ini?" description="Catatan lama tetap ada. Kas dikembalikan lewat jurnal pembalik dan alasannya tersimpan." args={{ p_payment: paid.id, ...(t.kind === "LANGSUNG" ? { p_reopen: false } : {}) }}
-                fields={[{ name: "p_reason", label: "Alasan", type: "textarea" }, ...(t.kind === "REIMBURSE" ? [{ name: "p_reopen", label: "Buka lagi untuk dibayar ulang", type: "checkbox" as const }] : [])]} submit="Balik" variant="bahaya" className="w-full" /></div>}
+              {paid && can("rekonsiliasi") && <div className="mt-4 border-t border-line pt-4"><ActionDialog action="reversePayment" label="Buat jurnal pembalik" title="Balik pembayaran ini?" description="Catatan lama tetap ada. Kas dikembalikan lewat jurnal pembalik dan alasannya tersimpan." args={{ p_payment: paid.id, ...(request ? {} : { p_reopen: false }) }}
+                fields={[{ name: "p_reason", label: "Alasan", type: "textarea" }, ...(request ? [{ name: "p_reopen", label: "Buka lagi untuk dibayar ulang", type: "checkbox" as const }] : [])]} submit="Balik" variant="bahaya" className="w-full" /></div>}
             </Card>
           )}
           {next && !mine && <Link href={`/bendahara/transaksi/${next.id}`} className={buttonClass("garis", "w-full")}>Berikutnya: {next.code} ({left} {queue === "tinjau" ? "perlu ditinjau" : "siap dibayar"})</Link>}

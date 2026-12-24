@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { guessMapping, mapRows, parseAmount, parseCsv, parseDate } from "@/lib/csv";
 import { csvCell, deadlineFor, isLate, newsMessage, normalizeWa, rupiah, splitByTeam, statusLink, subtotal, wibDate, whatsappMessage, whatsappUrl } from "@/lib/domain";
-import { guestSubmitSchema, linkSchema, lookupSchema } from "@/lib/schema";
+import { guestReimburseSchema, guestSubmitSchema, linkSchema, lookupSchema } from "@/lib/schema";
 
 describe("tenggat WIB", () => {
   it("H+5 masih tepat waktu, H+6 terlambat", () => {
@@ -38,8 +38,15 @@ describe("WhatsApp", () => {
 });
 describe("validasi", () => {
   const id = "11111111-1111-4111-8111-111111111111";
-  const valid = { buyer_name: "Uji", contact_wa: "081234567890", purpose: "Baut", team_ids: ["fw"], purchase_date: "2026-01-10", late_reason: "", items: [{ name: "Baut", qty: "1", unit: "pcs", unit_price: 1000, receipt_file_id: id }], acc_file_id: id, invoice_file_ids: [], recipient: { bank: "Bank", account: "0012 3456 78", name: "Uji" }, declared: true, idempotency_key: id };
-  it("mempertahankan nol di depan rekening", () => expect(guestSubmitSchema.parse(valid).recipient.account).toBe("0012345678"));
+  const valid = { kind: "REIMBURSE", buyer_name: "Uji", contact_wa: "081234567890", purpose: "Baut", team_ids: ["fw"], purchase_date: "2026-01-10", late_reason: "", items: [{ name: "Baut", qty: "1", unit: "pcs", unit_price: 1000, receipt_file_id: id }], acc_file_id: id, invoice_file_ids: [], recipient: { bank: "Bank", account: "0012 3456 78", name: "Uji" }, declared: true, idempotency_key: id };
+  it("mempertahankan nol di depan rekening", () => expect(guestReimburseSchema.parse(valid).recipient.account).toBe("0012345678"));
+  it("rekening wajib untuk reimburse, tidak diminta untuk pembelian langsung", () => {
+    const { recipient: _r, ...tanpa } = valid;
+    void _r;
+    expect(guestSubmitSchema.safeParse(tanpa).success).toBe(false);
+    expect(guestSubmitSchema.parse({ ...valid, kind: "LANGSUNG" })).not.toHaveProperty("recipient");
+    expect(guestSubmitSchema.safeParse({ ...tanpa, kind: "LANGSUNG", acc_file_id: "" }).success).toBe(false);
+  });
   it("menolak pecahan rupiah, tim ganda, tanggal palsu, dan ACC kosong", () => {
     for (const bad of [{ items: [{ ...valid.items[0], unit_price: 10.5 }] }, { team_ids: ["fw", "fw"] }, { purchase_date: "2026-02-31" }, { acc_file_id: "" }, { items: [] }, { declared: false }]) expect(guestSubmitSchema.safeParse({ ...valid, ...bad }).success).toBe(false);
   });
@@ -49,6 +56,10 @@ describe("validasi", () => {
     expect(linkSchema.safeParse({ link: hash.slice(0, -1) }).success).toBe(false);
     const base = { name: "Uji", code: "RB-2627-0001", total: 5000, review: "DISETUJUI", payment: "BELUM_DIBAYAR", reason: null, paidOn: null, link };
     expect(newsMessage({ ...base, payment: "DIBAYAR", paidOn: "2026-12-22" })).toContain("sudah dibayar pada 22 Des 2026");
+    const langsung = newsMessage({ ...base, code: "PL-2627-0001", payment: "DIBAYAR", paidOn: "2026-12-22" });
+    expect(langsung).toContain("pembelian langsung PL-2627-0001");
+    expect(langsung).not.toContain("rekening");
+    expect(linkSchema.safeParse({ link: `PL-2627-0001.${"A1".repeat(16)}` }).success).toBe(true);
     expect(newsMessage({ ...base, review: "PERLU_REVISI", reason: "Nota buram." })).toContain("Nota buram.");
     for (const m of [newsMessage(base), newsMessage({ ...base, review: "DITOLAK", reason: "Ganda" })]) expect(m.endsWith(link)).toBe(true);
   });

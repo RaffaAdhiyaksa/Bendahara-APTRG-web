@@ -1,6 +1,6 @@
 # APTRG Finance 2026/2027
 
-Pengajuan reimburse tanpa akun untuk anggota, dan ruang kerja untuk Bendahara 1 dan Bendahara 2.
+Pengajuan reimburse dan pembelian langsung tanpa akun untuk anggota, dan ruang kerja untuk Bendahara 1 dan Bendahara 2.
 
 Next.js (App Router), TypeScript, Tailwind, Supabase (Postgres, Auth, Storage). Target deploy: Vercel.
 

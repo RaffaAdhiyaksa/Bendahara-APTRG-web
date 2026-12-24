@@ -29,9 +29,9 @@ export async function submitGuest(d: z.infer<typeof guestSubmitSchema>, sessionI
   const db = serviceClient();
   const token = trackingToken(d.idempotency_key);
   const p = toRpcPayload(d, sessionId);
-  if (!d.recipient.account) {
+  if (d.kind === "REIMBURSE" && !d.recipient.account) {
     const old = await profileOf(d.recipient.account_from!);
-    if (old.bank.toLowerCase() !== d.recipient.bank.toLowerCase()) throw new AppError("REKENING_WAJIB", "Bank tujuan berubah. Isi juga nomor rekeningnya.");
+    if (old.bank?.toLowerCase() !== d.recipient.bank.toLowerCase()) throw new AppError("REKENING_WAJIB", "Bank tujuan berubah. Isi juga nomor rekeningnya.");
     Object.assign(p.recipient!, { last4: old.last4, cipher: old.cipher });
   }
   const receipt: Receipt = await must(db.rpc("submit_guest", { p: { ...p, tracking_hash: trackingHash(token) } }));

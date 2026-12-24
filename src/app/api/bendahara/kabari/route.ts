@@ -7,7 +7,7 @@ import { requireTreasurer } from "@/server/staff";
 import { serviceClient } from "@/server/supabase";
 
 type Row = {
-  code: string; kind: string; buyer_name: string; contact_wa: string | null; total: number; review_status: string; payment_status: string; review_reason: string | null;
+  code: string; kind: string; created_by: string | null; buyer_name: string; contact_wa: string | null; total: number; review_status: string; payment_status: string; review_reason: string | null;
   transaction_secrets: { idempotency_key: string; tracking_hash: string | null }; payments: { paid_on: string; status: string }[];
 };
 /** Siapkan pesan WhatsApp untuk pemohon beserta link statusnya. Pemegang link bisa merevisi, jadi peran lihat saja tidak boleh mendapatkannya. */
@@ -15,8 +15,8 @@ export const POST = mutation(async (raw, req) => {
   const staff = await requireTreasurer();
   const { id } = z.object({ id: uuid }).parse(raw);
   const db = serviceClient();
-  const t = await must(db.from("transactions").select("code, kind, buyer_name, contact_wa, total, review_status, payment_status, review_reason, transaction_secrets(idempotency_key, tracking_hash), payments(paid_on, status)").eq("id", id).maybeSingle()) as unknown as Row | null;
-  if (!t || t.kind !== "REIMBURSE") throw new AppError("TIDAK_DITEMUKAN", "Pengajuan tidak ditemukan.", 404);
+  const t = await must(db.from("transactions").select("code, kind, created_by, buyer_name, contact_wa, total, review_status, payment_status, review_reason, transaction_secrets(idempotency_key, tracking_hash), payments(paid_on, status)").eq("id", id).maybeSingle()) as unknown as Row | null;
+  if (!t || (t.kind === "LANGSUNG" && t.created_by)) throw new AppError("TIDAK_DITEMUKAN", "Pengajuan tidak ditemukan.", 404);
   const token = trackingToken(t.transaction_secrets.idempotency_key), hash = trackingHash(token);
   // Catatan lama atau TOKEN_SECRET yang diganti: samakan sidik jarinya supaya link baru berlaku.
   if (t.transaction_secrets.tracking_hash !== hash) await must(db.from("transaction_secrets").update({ tracking_hash: hash }).eq("transaction_id", id).select("transaction_id"));

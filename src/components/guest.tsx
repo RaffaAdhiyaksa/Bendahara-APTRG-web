@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { messageOf, post } from "@/lib/client";
-import { type SavedProfile, type Status, rupiah, tanggal, waktu } from "@/lib/domain";
+import { isDirect, type SavedProfile, type Status, rupiah, tanggal, waktu } from "@/lib/domain";
 import { lookupSchema } from "@/lib/schema";
 import { ReceiptView } from "./receipt";
 import { RefreshOnReturn } from "./refresh";
@@ -20,7 +20,7 @@ export function NewSubmission({ teams, latePolicy, saved, mine }: { teams: Team[
   if (done) return <ReceiptView data={done} teams={teams} />;
   return (
     <>
-      <PageTitle sub="Isi pembelian, lampirkan nota, lalu dana diganti setelah bendahara menyetujui.">Ajukan Reimburse</PageTitle>
+      <PageTitle sub="Isi pembelian dan lampirkan notanya, lalu bendahara memeriksa dan menyelesaikan pembayarannya.">Ajukan Pembelian</PageTitle>
       {recent.length > 0 && (
         <section aria-labelledby="riwayatmu" className="mb-6 overflow-hidden rounded-2xl border border-line bg-surface">
           <div className="flex items-center justify-between gap-3 border-b border-line px-4"><h2 id="riwayatmu" className="py-3 font-bold">Pengajuanmu</h2><Link href="/status" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-4">Lihat semua ({mine.length})</Link></div>
@@ -44,9 +44,10 @@ function progress(s: Status): { title: string; detail: string; steps: [string, S
   if (s.review_status === "DITOLAK") return s.reason === "Dibatalkan oleh pemohon" ? { title: "Dibatalkan", detail: "Kamu membatalkan pengajuan ini.", steps: steps("gagal", "nanti") } : { title: "Ditolak", detail: "Bendahara tidak menyetujui pengajuan ini.", steps: steps("gagal", "nanti") };
   if (s.review_status === "PERLU_REVISI") return { title: "Perlu diperbaiki", detail: "Perbaiki sesuai catatan bendahara, lalu kirim lagi.", steps: steps("kini", "nanti") };
   if (s.review_status === "MENUNGGU") return { title: "Menunggu ditinjau", detail: "Bendahara sedang memeriksa nota dan persetujuan kaptenmu.", steps: steps("kini", "nanti") };
-  if (s.payment_status === "DIBAYAR") return { title: "Dibayar", detail: `Dana sudah ditransfer${s.paid_on ? ` pada ${tanggal(s.paid_on)}` : ""}. Cek rekeningmu.`, steps: steps("selesai", "selesai") };
+  const on = s.paid_on ? ` pada ${tanggal(s.paid_on)}` : "", direct = isDirect(s.code);
+  if (s.payment_status === "DIBAYAR") return { title: "Dibayar", detail: direct ? `Sudah dibayar langsung oleh bendahara${on}.` : `Dana sudah ditransfer${on}. Cek rekeningmu.`, steps: steps("selesai", "selesai") };
   if (s.payment_status === "DIBATALKAN") return { title: "Pembayaran dibatalkan", detail: "Hubungi bendahara untuk kelanjutannya.", steps: steps("selesai", "gagal") };
-  return { title: "Disetujui", detail: s.payment_status === "DIPROSES" ? "Bendahara sedang mentransfer danamu." : "Tinggal menunggu transfer dari bendahara.", steps: steps("selesai", "kini") };
+  return { title: "Disetujui", detail: direct ? "Tinggal menunggu bendahara mencatat pembayarannya." : s.payment_status === "DIPROSES" ? "Bendahara sedang mentransfer danamu." : "Tinggal menunggu transfer dari bendahara.", steps: steps("selesai", "kini") };
 }
 function StatusCard({ s, children }: { s: Status; children?: ReactNode }) {
   const p = progress(s);

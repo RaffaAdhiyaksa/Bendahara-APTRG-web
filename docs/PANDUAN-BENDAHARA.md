@@ -8,6 +8,16 @@
 4. Tekan **Kabari lewat WhatsApp** di detail transaksi. Pesan dan link statusnya sudah terisi, tinggal tekan Kirim.
 5. Kas berkurang saat pembayaran terkonfirmasi. Persetujuan saja belum mengurangi kas.
 
+## Pembayaran langsung
+
+Dipakai saat bendahara yang membayar ke toko, bukan anggota. Anggota tetap mengisi form yang sama dan memilih **Bendahara (pembayaran langsung)**: nota, barang, tim, dan ACC kapten, tanpa rekening. Kodenya berawalan `PL-`.
+
+1. Bendahara 2 memeriksa dan menyetujuinya seperti reimburse.
+2. Bendahara 1 menekan **Catat pembayaran**, lalu mengunggah bukti bayarnya. Nomor referensi boleh kosong karena bisa tunai atau QRIS.
+3. Kas baru berkurang setelah bukti bayar dicatat. Batas 5 hari tidak berlaku untuk jenis ini.
+
+Menu **Catat transaksi** tetap ada untuk pembelian yang dicatat bendahara sendiri. Jangan catat di sana kalau anggota sudah mengajukannya, supaya tidak tercatat dua kali. Aplikasi menahan catatan yang mirip sampai ada alasannya.
+
 Aplikasi tidak mentransfer uang. WhatsApp juga tidak terkirim otomatis: anggota tetap menekan Kirim sendiri.
 
 ## Siapa boleh apa (awal)

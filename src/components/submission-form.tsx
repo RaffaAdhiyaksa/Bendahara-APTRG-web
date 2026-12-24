@@ -5,8 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, type FieldPath, type Resolver, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { ApiError, messageOf, post } from "@/lib/client";
-import { addDays, deadlineFor, isLate, type FileKind, rupiah, type SavedProfile, splitByTeam, subtotal, tanggal, wibDate } from "@/lib/domain";
-import { guestSubmitSchema, itemSchema, paymentSchema, purchaseSchema, recipientSchema, recordSchema, reviseSchema } from "@/lib/schema";
+import { addDays, deadlineFor, isDirect, isLate, type FileKind, rupiah, type SavedProfile, splitByTeam, subtotal, tanggal, wibDate } from "@/lib/domain";
+import { guestReimburseSchema, itemSchema, paymentSchema, purchaseSchema, recipientSchema, recordSchema, reviseRecipient } from "@/lib/schema";
 import { BankInput } from "./bank";
 import { MoneyInput } from "./money";
 import { Badge, Button, Card, cx, describe, Field, Notice } from "./ui";
@@ -15,6 +15,7 @@ import { Spinner, type Upload, UploadBox, useUploads } from "./uploads";
 export type Team = { id: string; name: string };
 export type Kind = "REIMBURSE" | "LANGSUNG";
 export type FormValues = {
+  kind: Kind;
   buyer_name: string; contact_wa: string; purpose: string; team_ids: string[]; purchase_date: string; late_reason: string;
   items: { name: string; qty: string; unit: string; unit_price: number | undefined; receipt_file_id: string }[];
   recipient: { bank: string; account: string; name: string; account_from?: string }; declared: boolean;
@@ -22,7 +23,7 @@ export type FormValues = {
 };
 export type RevisionData = {
   code: string; reason: string; first_submitted_at: string; buyer_name: string; contact_wa: string; purpose: string; purchase_date: string; late_reason: string | null;
-  recipient_bank: string; recipient_name: string; recipient_last4: string; team_ids: string[];
+  recipient_bank: string | null; recipient_name: string | null; recipient_last4: string | null; team_ids: string[];
   items: { name: string; qty: number; unit: string; unit_price: number; receipt_file_id: string }[]; files: { id: string; kind: FileKind; name: string }[];
 };
 export type SubmitResult = { receipt: { code: string; total: number; is_late: boolean; submitted_at: string; review_status: string; payment_status: string }; token?: string; wa?: string | null };
@@ -32,8 +33,13 @@ type Mode = "baru" | "revisi" | "staf";
 const DRAFT = "aptrg-draf-pengajuan";
 const emptyItem = { name: "", qty: "1", unit: "pcs", unit_price: undefined, receipt_file_id: "" };
 const EMPTY: FormValues = {
+  kind: "REIMBURSE",
   buyer_name: "", contact_wa: "", purpose: "", team_ids: [], purchase_date: "", late_reason: "", items: [emptyItem],
   recipient: { bank: "", account: "", name: "" }, declared: false, fund_source: "", payment: { amount: undefined, paid_on: "", reference: "", note: "" }, duplicate_note: "",
+};
+const KINDS: Record<"baru" | "staf", [Kind, string, string][]> = {
+  baru: [["REIMBURSE", "Saya dulu (reimburse)", "Uangmu diganti ke rekeningmu setelah disetujui."], ["LANGSUNG", "Bendahara (pembayaran langsung)", "Kirim nota dan ACC kapten, tanpa mengisi rekening."]],
+  staf: [["REIMBURSE", "Reimburse", "Anggota sudah menalangi, uangnya diganti nanti."], ["LANGSUNG", "Langsung", "Sudah dibayar bendahara dari kas."]],
 };
 const STEP_FIELDS: FieldPath<FormValues>[][] = [
   ["buyer_name", "contact_wa", "purpose", "team_ids", "purchase_date", "late_reason"], ["items"], ["recipient", "declared", "fund_source", "payment", "duplicate_note"],
@@ -42,13 +48,13 @@ const STEP_FIELDS: FieldPath<FormValues>[][] = [
 /** Rekening lama yang boleh dipakai tanpa mengetik nomornya lagi, selama banknya tidak diganti. */
 type KnownAccount = { bank: string; last4: string };
 function schemaFor(mode: Mode, kind: Kind, submittedAt: string | undefined, known: KnownAccount | null) {
-  const direct = recordSchema.options[1].shape;
+  const direct = recordSchema.options[1].shape, paysNow = kind === "LANGSUNG" && mode === "staf";
   const shape = purchaseSchema.extend({
     items: z.array(itemSchema).min(1).max(50),
-    recipient: kind === "LANGSUNG" ? z.any() : mode === "revisi" ? reviseSchema.shape.recipient : mode === "baru" ? guestSubmitSchema.shape.recipient : recipientSchema,
+    recipient: kind === "LANGSUNG" ? z.any() : mode === "revisi" ? reviseRecipient : mode === "baru" ? guestReimburseSchema.shape.recipient : recipientSchema,
     declared: mode === "staf" ? z.any() : z.literal(true, "Centang pernyataan dulu."),
-    fund_source: kind === "LANGSUNG" ? direct.fund_source : z.any(),
-    payment: kind === "LANGSUNG" ? paymentSchema.omit({ proof_file_id: true }) : z.any(),
+    fund_source: paysNow ? direct.fund_source : z.any(),
+    payment: paysNow ? paymentSchema.omit({ proof_file_id: true }) : z.any(),
     duplicate_note: z.any(), ...(mode === "staf" ? { contact_wa: direct.contact_wa } : {}),
   });
   return shape.superRefine((v, ctx) => {
@@ -63,24 +69,24 @@ function schemaFor(mode: Mode, kind: Kind, submittedAt: string | undefined, know
 }
 
 const fromSaved = (s: SavedProfile): FormValues => ({
-  ...EMPTY, buyer_name: s.buyer_name, contact_wa: s.contact_wa ? `0${s.contact_wa.slice(2)}` : "", team_ids: s.team_ids, recipient: { bank: s.bank, account: "", name: s.name, account_from: s.code },
+  ...EMPTY, buyer_name: s.buyer_name, contact_wa: s.contact_wa ? `0${s.contact_wa.slice(2)}` : "", team_ids: s.team_ids,
+  ...(s.account ? { recipient: { bank: s.account.bank, account: "", name: s.account.name, account_from: s.code } } : {}),
 });
 function fromRevision(r: RevisionData): { values: FormValues; files: Upload[] } {
   return {
     values: {
-      ...EMPTY, buyer_name: r.buyer_name, contact_wa: r.contact_wa ?? "", purpose: r.purpose, team_ids: r.team_ids, purchase_date: r.purchase_date, late_reason: r.late_reason ?? "",
-      items: r.items.map((i) => ({ ...i, qty: String(Number(i.qty)).replace(".", ",") })), recipient: { bank: r.recipient_bank, account: "", name: r.recipient_name },
+      ...EMPTY, kind: isDirect(r.code) ? "LANGSUNG" : "REIMBURSE", buyer_name: r.buyer_name, contact_wa: r.contact_wa ?? "", purpose: r.purpose, team_ids: r.team_ids, purchase_date: r.purchase_date, late_reason: r.late_reason ?? "",
+      items: r.items.map((i) => ({ ...i, qty: String(Number(i.qty)).replace(".", ",") })), recipient: { bank: r.recipient_bank ?? "", account: "", name: r.recipient_name ?? "" },
     },
     files: r.files.map((f) => ({ id: f.id, fileId: f.id, kind: f.kind, name: f.name, state: "siap", progress: 100 })),
   };
 }
 
-export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onForget, initialKind = "REIMBURSE", request = post, onDone }: {
-  mode: Mode; teams: Team[]; latePolicy: string | null; revision?: RevisionData; saved?: SavedProfile | null; onForget?: () => void; initialKind?: Kind; request?: typeof post; onDone: (s: Submitted) => void;
+export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onForget, request = post, onDone }: {
+  mode: Mode; teams: Team[]; latePolicy: string | null; revision?: RevisionData; saved?: SavedProfile | null; onForget?: () => void; request?: typeof post; onDone: (s: Submitted) => void;
 }) {
   const start = useMemo(() => (revision ? fromRevision(revision) : { values: saved ? fromSaved(saved) : EMPTY, files: [] }), [revision, saved]);
-  const known = useMemo<KnownAccount | null>(() => (revision ? { bank: revision.recipient_bank, last4: revision.recipient_last4 } : saved ? { bank: saved.bank, last4: saved.last4 } : null), [revision, saved]);
-  const [kind, setKind] = useState<Kind>(initialKind);
+  const known = useMemo<KnownAccount | null>(() => (revision ? (revision.recipient_bank && revision.recipient_last4 ? { bank: revision.recipient_bank, last4: revision.recipient_last4 } : null) : saved?.account ?? null), [revision, saved]);
   const [step, setStep] = useState(0);
   const [fileErrors, setFileErrors] = useState<{ nota?: string; acc?: string; bukti?: string }>({});
   const [problem, setProblem] = useState<ApiError | null>(null);
@@ -94,11 +100,13 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
   const heading = useRef<HTMLHeadingElement>(null);
   const confirm = useRef<HTMLDialogElement>(null);
 
-  const resolver: Resolver<FormValues> = (v, c, o) => (zodResolver(schemaFor(mode, kind, revision?.first_submitted_at, known) as never) as unknown as Resolver<FormValues>)(v, c, o);
+  const resolver: Resolver<FormValues> = (v, c, o) => (zodResolver(schemaFor(mode, v.kind, revision?.first_submitted_at, known) as never) as unknown as Resolver<FormValues>)(v, c, o);
   const form = useForm<FormValues>({ defaultValues: start.values, mode: "onTouched", delayError: 250, resolver });
   const { register, control, setValue, getValues, trigger, reset, formState: { errors } } = form;
   const items = useFieldArray({ control, name: "items" });
   const v = useWatch({ control }) as FormValues;
+  // Bendahara yang mencatat sendiri sudah membayar. Anggota hanya mengajukan, dan bendahara membayar setelah memeriksa.
+  const { kind } = v, reimburse = kind === "REIMBURSE", paysNow = !reimburse && mode === "staf";
 
   // Pesan salah hilang begitu isiannya diubah, bukan saat pindah kolom. Kalau tidak, halaman bergeser di tengah klik berikutnya dan kliknya meleset.
   useEffect(() => form.subscribe({ formState: { values: true }, callback: ({ name }) => { if (name && name !== "items" && form.getFieldState(name as FieldPath<FormValues>).error) void form.trigger(name as FieldPath<FormValues>); } }), [form]);
@@ -110,8 +118,8 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
   useEffect(() => {
     if (mode !== "baru") return;
     const t = setTimeout(() => {
-      const { buyer_name, contact_wa, purpose, team_ids, purchase_date, late_reason } = v;
-      try { sessionStorage.setItem(DRAFT, JSON.stringify({ buyer_name, contact_wa, purpose, team_ids, purchase_date, late_reason, items: v.items.map((i) => ({ ...i, receipt_file_id: "" })) })); } catch { /* penyimpanan penuh atau diblokir */ }
+      const { kind, buyer_name, contact_wa, purpose, team_ids, purchase_date, late_reason } = v;
+      try { sessionStorage.setItem(DRAFT, JSON.stringify({ kind, buyer_name, contact_wa, purpose, team_ids, purchase_date, late_reason, items: v.items.map((i) => ({ ...i, receipt_file_id: "" })) })); } catch { /* penyimpanan penuh atau diblokir */ }
     }, 400);
     return () => clearTimeout(t);
   }, [mode, v]);
@@ -120,7 +128,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
   const total = v.items.reduce((s, i) => s + subtotal(i.qty ?? "", i.unit_price ?? 0), 0);
   const split = splitByTeam(total, v.team_ids);
   const teamName = (id: string) => teams.find((t) => t.id === id)?.name ?? id;
-  const late = kind === "REIMBURSE" && !!v.purchase_date && isLate(v.purchase_date, revision ? new Date(revision.first_submitted_at) : new Date());
+  const late = reimburse && !!v.purchase_date && isLate(v.purchase_date, revision ? new Date(revision.first_submitted_at) : new Date());
   const err = (p: string): string | undefined => p.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], errors) as never as string | undefined;
   const msg = (p: string) => (err(p) as unknown as { message?: string } | undefined)?.message;
   const accMasked = v.recipient.account ? `•••• ${v.recipient.account.replace(/\D/g, "").slice(-4)}` : known ? `•••• ${known.last4} (${revision ? "tidak diubah" : "seperti sebelumnya"})` : "";
@@ -131,7 +139,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
     const ready = (k: FileKind) => uploads.of(k).some((f) => f.state === "siap");
     if (!ready("NOTA")) e.nota = "Unggah minimal satu nota.";
     else if (uploads.of("NOTA").some((f) => f.state === "gagal")) e.nota = "Ada nota yang gagal terunggah. Coba lagi atau hapus.";
-    if (kind === "REIMBURSE" && !ready("ACC_KAPTEN")) e.acc = "Unggah screenshot chat ACC kapten.";
+    if (!paysNow && !ready("ACC_KAPTEN")) e.acc = "Unggah screenshot chat ACC kapten.";
     setFileErrors(e);
     return !e.nota && !e.acc;
   };
@@ -142,13 +150,13 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
     const files = step !== 1 || checkFiles();
     if (!fields || !files) return;
     if (uploads.busy) { setProblem(new ApiError("TUNGGU", "Tunggu sampai semua berkas selesai diunggah.")); return; }
-    if (step === 1 && kind === "LANGSUNG" && getValues("payment.amount") === undefined) setValue("payment.amount", total);
+    if (step === 1 && paysNow && getValues("payment.amount") === undefined) setValue("payment.amount", total);
     go(step + 1);
   };
   const review = async () => {
     setProblem(null);
     const ok = await trigger(undefined, { shouldFocus: true });
-    const proof = kind === "REIMBURSE" || uploads.of("BUKTI_BAYAR").some((f) => f.state === "siap");
+    const proof = !paysNow || uploads.of("BUKTI_BAYAR").some((f) => f.state === "siap");
     setFileErrors((e) => ({ ...e, bukti: proof ? undefined : "Unggah bukti pembayaran." }));
     if (duplicate && getValues("duplicate_note").trim().length < 5) { form.setError("duplicate_note", { message: "Tulis alasan minimal 5 karakter." }); return; }
     if (!checkFiles()) return go(1);
@@ -169,8 +177,9 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
       items: d.items.map((i) => ({ ...i, receipt_file_id: fileId(i.receipt_file_id) })), acc_file_id: first("ACC_KAPTEN"),
       invoice_file_ids: uploads.of("INVOICE").filter((f) => f.state === "siap").map((f) => f.fileId), idempotency_key: key.current,
     };
-    const body = mode !== "staf" ? { ...base, recipient: d.recipient, declared: d.declared }
-      : kind === "REIMBURSE" ? { ...base, kind, recipient: d.recipient, duplicate_note: d.duplicate_note }
+    const body = mode === "revisi" ? { ...base, recipient: reimburse ? d.recipient : null, declared: d.declared }
+      : mode === "baru" ? { ...base, kind, ...(reimburse ? { recipient: d.recipient } : {}), declared: d.declared }
+      : reimburse ? { ...base, kind, recipient: d.recipient, duplicate_note: d.duplicate_note }
       : { ...base, kind, fund_source: d.fund_source, duplicate_note: d.duplicate_note, payment: { ...d.payment, proof_file_id: first("BUKTI_BAYAR") } };
     const url = { baru: "/api/pengajuan", revisi: "/api/revisi/kirim", staf: "/api/bendahara/catat" }[mode];
     const finish = (result: SubmitResult, values: FormValues, note?: string) => {
@@ -206,7 +215,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
     // Angka dikecilkan: baris paling bawah dihapus, dan masih bisa diurungkan.
     if (n >= 1 && n < now.length) removeRows(n, now.length - Math.floor(n));
   };
-  const titles = ["Pembelian", "Barang dan bukti", kind === "LANGSUNG" ? "Pembayaran dan konfirmasi" : "Tujuan dan konfirmasi"];
+  const titles = ["Pembelian", "Barang dan bukti", reimburse ? "Tujuan dan konfirmasi" : paysNow ? "Pembayaran dan konfirmasi" : "Konfirmasi"];
   const last = step === 2;
   const main = (
     <Button type="submit" className="flex-1 lg:flex-none lg:px-8" disabled={sending}>
@@ -233,14 +242,14 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
 
           {step === 0 && (
             <div className="masuk space-y-5">
-              {saved && <Notice tone="info">Nama, WhatsApp, tim, dan rekening diisi dari pengajuan terakhir di perangkat ini. <button type="button" onClick={() => { try { sessionStorage.removeItem(DRAFT); } catch { /* abaikan */ } onForget?.(); }} className="min-h-11 font-semibold underline underline-offset-4">Bukan kamu? Kosongkan</button></Notice>}
-              {mode === "staf" && (
+              {saved && <Notice tone="info">Nama, WhatsApp, {saved.account ? "tim, dan rekening" : "dan tim"} diisi dari pengajuan terakhir di perangkat ini. <button type="button" onClick={() => { try { sessionStorage.removeItem(DRAFT); } catch { /* abaikan */ } onForget?.(); }} className="min-h-11 font-semibold underline underline-offset-4">Bukan kamu? Kosongkan</button></Notice>}
+              {mode !== "revisi" && (
                 <fieldset>
-                  <legend className="mb-1.5 text-sm font-semibold">Jenis transaksi</legend>
+                  <legend className="mb-1.5 text-sm font-semibold">{mode === "staf" ? "Jenis transaksi" : "Siapa yang membayar ke toko?"}</legend>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {([["REIMBURSE", "Reimburse", "Anggota sudah menalangi, uangnya diganti nanti."], ["LANGSUNG", "Langsung", "Sudah dibayar bendahara dari kas."]] as const).map(([k, t, d]) => (
+                    {KINDS[mode === "staf" ? "staf" : "baru"].map(([k, t, d]) => (
                       <label key={k} className={cx("flex min-h-11 cursor-pointer gap-3 rounded-xl border p-3.5", kind === k ? "border-ink bg-canvas" : "border-edge")}>
-                        <input type="radio" name="kind" className="mt-1 h-4 w-4 accent-primary" checked={kind === k} onChange={() => setKind(k)} />
+                        <input type="radio" name="kind" className="mt-1 h-4 w-4 accent-primary" checked={kind === k} onChange={() => setValue("kind", k, { shouldDirty: true })} />
                         <span><span className="block font-semibold">{t}</span><span className="text-sm text-body">{d}</span></span>
                       </label>
                     ))}
@@ -275,8 +284,8 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                 </fieldset>
               )} />
               <div className="grid gap-5 sm:grid-cols-2">
-                <Field label="Tanggal pembelian" id="purchase_date" error={msg("purchase_date")} hint={kind === "REIMBURSE" ? (v.purchase_date ? <>Batas pengajuan <strong className="tabular">{tanggal(deadlineFor(v.purchase_date))}, 23.59 WIB</strong>.</> : "Batas pengajuan 5 hari setelah tanggal ini.") : undefined}>
-                  <input type="date" max={wibDate()} className="control tabular" {...describe("purchase_date", msg("purchase_date"), kind === "REIMBURSE")} {...register("purchase_date")} />
+                <Field label="Tanggal pembelian" id="purchase_date" error={msg("purchase_date")} hint={reimburse ? (v.purchase_date ? <>Batas pengajuan <strong className="tabular">{tanggal(deadlineFor(v.purchase_date))}, 23.59 WIB</strong>.</> : "Batas pengajuan 5 hari setelah tanggal ini.") : undefined}>
+                  <input type="date" max={wibDate()} className="control tabular" {...describe("purchase_date", msg("purchase_date"), reimburse)} {...register("purchase_date")} />
                 </Field>
                 <div role="group" aria-label="Pilih tanggal cepat" className="flex flex-wrap items-start gap-2 sm:pt-[1.625rem]">
                   {["Hari ini", "Kemarin", "2 hari lalu"].map((l, n) => { const day = addDays(wibDate(), -n), on = v.purchase_date === day; return <Button key={l} variant={on ? "gelap" : "garis"} aria-pressed={on} onClick={() => setValue("purchase_date", day, { shouldValidate: true, shouldDirty: true })}>{l}</Button>; })}
@@ -346,14 +355,15 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                   <ul className="space-y-1.5">{split.map((s) => <li key={s.teamId} className="flex justify-between gap-3"><span className="text-body">{teamName(s.teamId)}</span><span className="tabular">{rupiah(s.amount)}</span></li>)}</ul>
                 </div>
               )}
-              {kind === "REIMBURSE" && <UploadBox uploads={uploads} kind="ACC_KAPTEN" title="Screenshot ACC kapten" error={fileErrors.acc} hint="Tangkapan layar chat yang menunjukkan kapten menyetujui pembelian." />}
+              {!paysNow && <UploadBox uploads={uploads} kind="ACC_KAPTEN" title="Screenshot ACC kapten" error={fileErrors.acc} hint="Tangkapan layar chat yang menunjukkan kapten menyetujui pembelian." />}
               <UploadBox uploads={uploads} kind="INVOICE" max={5} title="Invoice tambahan (opsional)" hint="Lampirkan bila toko memberi invoice terpisah." />
             </div>
           )}
 
           {step === 2 && (
             <div className="masuk space-y-6">
-              {kind === "REIMBURSE" ? (
+              {!reimburse && !paysNow && <Notice tone="info" title="Dibayar langsung oleh bendahara">Kamu tidak perlu mengisi rekening. Bendahara memeriksa notanya, lalu mencatat pembayarannya.</Notice>}
+              {reimburse && (
                 <div className="space-y-5">
                   <div className="grid gap-5 sm:grid-cols-2">
                     <Field label="Bank atau e-wallet" id="recipient.bank" error={msg("recipient.bank")}><Controller control={control} name="recipient.bank" render={({ field }) => <BankInput {...describe("recipient.bank", msg("recipient.bank"))} value={field.value} onChange={field.onChange} onBlur={field.onBlur} inputRef={field.ref} name={field.name} />} /></Field>
@@ -363,7 +373,8 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                   </div>
                   <Field label="Nama pemilik rekening" id="recipient.name" error={msg("recipient.name")}><input className="control" autoComplete="off" {...describe("recipient.name", msg("recipient.name"))} {...register("recipient.name")} /></Field>
                 </div>
-              ) : (
+              )}
+              {paysNow && (
                 <div className="space-y-5">
                   <div className="grid gap-5 sm:grid-cols-2">
                     <Field label="Sumber dana" id="fund_source" error={msg("fund_source")}><input className="control" placeholder="Rekening kas APTRG" {...describe("fund_source", msg("fund_source"))} {...register("fund_source")} /></Field>
@@ -385,7 +396,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                 </Review>
                 <Review title="Barang dan bukti" onEdit={() => go(1)}>
                   <ul className="space-y-1">{v.items.map((i, n) => <li key={n} className="flex justify-between gap-3"><span className="min-w-0 break-words">{i.name} <span className="text-body">{i.qty} {i.unit}</span></span><span className="tabular shrink-0">{rupiah(subtotal(i.qty, i.unit_price ?? 0))}</span></li>)}</ul>
-                  <p className="mt-2 text-body">{notas.length} nota{kind === "REIMBURSE" && ", ACC kapten"}{uploads.of("INVOICE").length > 0 && `, ${uploads.of("INVOICE").length} invoice`}</p>
+                  <p className="mt-2 text-body">{notas.length} nota{!paysNow && ", ACC kapten"}{uploads.of("INVOICE").length > 0 && `, ${uploads.of("INVOICE").length} invoice`}</p>
                 </Review>
               </div>
               {duplicate && (
@@ -394,7 +405,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
               )}
               {mode !== "staf" && (
                 <div className="space-y-3">
-                  <p className="text-sm text-body">Data ini hanya dipakai bendahara APTRG untuk memeriksa pembelian dan mentransfer dana. Nomor rekening disimpan terenkripsi.</p>
+                  <p className="text-sm text-body">Data ini hanya dipakai bendahara APTRG {reimburse ? "untuk memeriksa pembelian dan mentransfer dana. Nomor rekening disimpan terenkripsi." : "untuk memeriksa pembelian dan mencatat pembayarannya."}</p>
                   <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2">
                     <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-primary" {...describe("declared", msg("declared"))} {...register("declared")} />
                     <span className="text-sm font-medium">Data dan bukti yang saya kirim benar, dan pembelian ini belum pernah diajukan.</span>
@@ -438,7 +449,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
         <h2 id="konfirmasi" className="text-xl font-bold">{mode === "staf" ? "Simpan transaksi ini?" : mode === "revisi" ? "Kirim revisi ini?" : "Kirim pengajuan ini?"}</h2>
         <p className="tabular mt-3 font-display text-3xl font-bold">{rupiah(total)}</p>
         <ul className="mt-3 space-y-1.5 text-sm">{split.map((s) => <li key={s.teamId} className="flex justify-between gap-3"><span className="text-body">{teamName(s.teamId)}</span><span className="tabular">{rupiah(s.amount)}</span></li>)}</ul>
-        {kind === "REIMBURSE" && (
+        {reimburse && (
           <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3 text-sm">
             <div><p className="text-body">Ditransfer ke</p><p className="font-semibold">{v.recipient.bank} <span className="tabular">{showAccount && v.recipient.account ? v.recipient.account : accMasked}</span></p><p>{v.recipient.name}</p></div>
             {v.recipient.account && <button type="button" onClick={() => setShowAccount((s) => !s)} aria-label={showAccount ? "Samarkan rekening" : "Tampilkan rekening"} className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5">{showAccount ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}</button>}

@@ -288,6 +288,49 @@ describe("pembayaran", () => {
   });
 });
 
+describe("pembelian langsung yang diajukan anggota", () => {
+  const ask = async (total = 40_000) => { const p = { ...(await payload({ total })), kind: "LANGSUNG" }; return { p, r: await submit(p) }; };
+  const row = async (id: string) => (await q<{ review_status: string; payment_status: string; recipient_bank: string | null; is_late: boolean }>("select review_status, payment_status, recipient_bank, is_late from public.transactions where id = $1", [id]))[0]!;
+
+  it("ditinjau dulu, tanpa rekening, dan kas baru berkurang setelah bukti bayar dicatat", async () => {
+    const before = await summary(b1), { r } = await ask();
+    expect(r.code).toMatch(/^PL-/);
+    expect(await row(r.id)).toMatchObject({ review_status: "MENUNGGU", payment_status: "BELUM_DIBAYAR", recipient_bank: null });
+    expect(await q("select account_cipher c from public.transaction_secrets where transaction_id = $1", [r.id])).toEqual([{ c: null }]);
+    await expect(claim(b1, r.id)).rejects.toThrow("STATUS_BERUBAH|");
+    await review(b2, r.id);
+    expect(await summary(b1)).toMatchObject({ cash: before.cash, owed: before.owed + 40_000 });
+    await claim(b1, r.id);
+    await expect(as(b1, "select public.reveal_account($1)", [r.id])).rejects.toThrow("TIDAK_BERWENANG|");
+    expect(await pay(b1, r.id, 40_000, null)).toBe("TERKONFIRMASI"); // tunai atau QRIS boleh tanpa referensi
+    expect(await summary(b1)).toMatchObject({ cash: before.cash - 40_000, owed: before.owed, direct: before.direct + 40_000, reimburse: before.reimburse });
+    await as(b2, "select public.reverse_payment(id, 'Salah catat', true) from public.payments where transaction_id = $1", [r.id]);
+    expect((await row(r.id)).payment_status).toBe("BELUM_DIBAYAR");
+  });
+  it("tidak kena batas 5 hari, ACC kapten tetap wajib, dan jenis asing ditolak", async () => {
+    const p = { ...(await payload({ date: "2026-01-10" })), kind: "LANGSUNG" };
+    expect((await submit(p)).is_late).toBe(false);
+    await expect(submit({ ...(await payload()), kind: "LANGSUNG", acc_file_id: null })).rejects.toThrow("ISIAN_TIDAK_SAH|");
+    await expect(submit({ ...(await payload()), kind: "LAIN" })).rejects.toThrow("ISIAN_TIDAK_SAH|");
+  });
+  it("bisa direvisi pemiliknya tanpa menambah rekening atau mengubah jenisnya", async () => {
+    const { p, r } = await ask();
+    await review(b2, r.id, "MINTA_REVISI", "Nota kurang jelas");
+    await as({ role: "service_role" }, "select public.open_revision($1, $2, $3)", [r.code, p.tracking_hash, randomUUID()]);
+    const [s] = await q<{ id: string }>("select id from public.upload_sessions where transaction_id = $1", [r.id]);
+    const next = { ...p, kind: "REIMBURSE", purchase_date: "2026-01-10", upload_session_id: s!.id, idempotency_key: randomUUID() };
+    expect(await as({ role: "service_role" }, "select public.revise_guest($1)", [JSON.stringify(next)])).toMatchObject({ kind: "LANGSUNG", version: 2, is_late: false, review_status: "MENUNGGU" });
+    expect((await row(r.id)).recipient_bank).toBeNull();
+  });
+  it("status bisa dicari dengan nomor WA, tapi catatan bendahara sendiri tidak", async () => {
+    const { r } = await ask(), own = await direct(b1, { total: 41_300 });
+    const find = (code: string) => as({ role: "service_role" }, "select public.track_by_wa($1, '6281200000000')", [code]);
+    expect(await find(r.code)).toMatchObject({ code: r.code, review_status: "MENUNGGU" });
+    expect(await find(own.code)).toBeNull();
+    await expect(review(b2, own.id, "TOLAK", "Tidak boleh ditinjau")).rejects.toThrow("STATUS_BERUBAH|");
+  });
+});
+
 describe("mutasi bank", () => {
   const row = (o: object) => ({ occurred_on: "2026-03-01", direction: "KELUAR", amount: 1234, description: "TRF UJI", reference: "", ...o });
   const load = (rows: object[]) => as<{ inserted: number; duplicates: number; matched: number }>(b2, "select public.import_mutations('uji.csv', $1)", [JSON.stringify(rows)]);

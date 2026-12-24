@@ -31,7 +31,7 @@ export function ReceiptView({ data, teams, revised }: { data: Submitted; teams: 
             <p className="mb-4 mt-0.5 text-sm text-body">Perangkat ini sudah mengingat pengajuanmu, tinggal buka Cek Status. Simpan juga link pribadinya supaya bisa dibuka dari perangkat lain. Siapa pun yang punya link ini bisa mengubah pengajuanmu, jadi kirim hanya ke bendahara.</p>
             <p className="mb-4 text-sm text-body">Kalau bendahara minta perbaikan, tombol Perbaiki pengajuan muncul di Cek Status.</p>
             <div className="flex flex-wrap gap-2">
-              {own && <a href={whatsappUrl(own, `Link status reimburse ${r.code} (jangan dibagikan):\n${link}`)} target="_blank" rel="noopener noreferrer" data-testid="simpan-link" className={buttonClass("garis")}><MessageCircle size={18} aria-hidden />Simpan ke WhatsApp-ku</a>}
+              {own && <a href={whatsappUrl(own, `Link status ${r.code} (jangan dibagikan):\n${link}`)} target="_blank" rel="noopener noreferrer" data-testid="simpan-link" className={buttonClass("garis")}><MessageCircle size={18} aria-hidden />Simpan ke WhatsApp-ku</a>}
               <CopyButton text={link} label="Salin link status" />
             </div>
           </div>
