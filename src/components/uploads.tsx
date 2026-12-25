@@ -6,21 +6,35 @@ import { ACCEPTED_MIME, FILE_KIND, type FileKind, fitScale, MAX_FILE_BYTES, MAX_
 import { Button, cx } from "./ui";
 
 const UNREADABLE = "Foto ini tidak bisa dibuka di perangkatmu. Unggah screenshot fotonya, atau pakai JPG, PNG, WebP, atau PDF.";
+const UNSUPPORTED = "Format belum didukung. Pakai JPG, PNG, WebP, atau PDF.";
+export const REUPLOADING = "Sesi unggahnya sudah berakhir, jadi berkasmu sedang diunggah ulang. Tunggu sampai selesai, lalu coba lagi.";
 export type Scope = "baru" | "revisi" | "staf";
-/** `id` tetap selama berkas ada di layar; `fileId` milik server dan berubah saat unggahan diulang. */
+/** `id` tetap selama berkas ada di layar, juga saat fotonya diganti; `fileId` milik server dan berubah tiap kali diunggah. */
 export type Upload = { id: string; kind: FileKind; name: string; state: "unggah" | "periksa" | "siap" | "gagal"; progress: number; fileId?: string; preview?: string; error?: string; source?: File };
 
+/** Browser yang menolak opsi orientasi atau formatnya, misalnya Safari dengan HEIC, masih bisa membukanya lewat elemen gambar. */
+async function decode(file: File): Promise<{ img: CanvasImageSource; width: number; height: number; close?: () => void }> {
+  try {
+    const img = await createImageBitmap(file, { imageOrientation: "from-image" });
+    return { img, width: img.width, height: img.height, close: () => img.close() };
+  } catch {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.src = url;
+    try { await img.decode(); } finally { URL.revokeObjectURL(url); }
+    return { img, width: img.naturalWidth, height: img.naturalHeight };
+  }
+}
 /** Perkecil foto sebelum dikirim supaya hemat kuota, sekaligus membuang lokasi EXIF. Server mengecilkannya sekali lagi untuk disimpan. */
 async function compress(file: File): Promise<File> {
   if (file.type === "application/pdf" || (["image/png", "image/webp"].includes(file.type) && file.size < 1_500_000)) return file;
-  const img = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = fitScale(img.width, img.height, 2400, 1300);
+  const { img, width, height, close } = await decode(file);
+  const scale = fitScale(width, height, 2400, 1300);
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+  canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  img.close();
+  close?.();
   const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.88));
   return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
 }
@@ -65,40 +79,72 @@ export function useUploads(scope: Scope, initial: Upload[] = []) {
     } catch (e) { patch(id, { state: "gagal", error: messageOf(e) }); }
   }, [patch, scope]);
 
-  const add = useCallback((kind: FileKind, list: FileList | File[]) => {
-    const made = [...list].map((source): Upload => {
-      // Format foto lain, misalnya HEIC, dicoba diubah ke JPG. Yang tidak bisa dibuka browser ditolak dengan petunjuk.
-      const ok = (ACCEPTED_MIME as readonly string[]).includes(source.type) || source.type.startsWith("image/") || /\.(jpe?g|png|webp|hei[cf])$/i.test(source.name);
-      const preview = ok && source.type !== "application/pdf" ? URL.createObjectURL(source) : undefined;
-      if (preview) previews.current.push(preview);
-      return { id: crypto.randomUUID(), kind, name: source.name, state: ok ? "unggah" : "gagal", progress: 0, preview, source: ok ? source : undefined, error: ok ? undefined : "Format belum didukung. Pakai JPG, PNG, WebP, atau PDF." };
-    });
+  const make = useCallback((id: string, kind: FileKind, source: File): Upload => {
+    // Format foto lain, misalnya HEIC, dicoba diubah ke JPG. Yang tidak bisa dibuka browser ditolak dengan petunjuk.
+    const ok = (ACCEPTED_MIME as readonly string[]).includes(source.type) || source.type.startsWith("image/") || /\.(jpe?g|png|webp|hei[cf])$/i.test(source.name);
+    if (!ok) return { id, kind, name: source.name, state: "gagal", progress: 0, error: UNSUPPORTED };
+    const preview = source.type === "application/pdf" ? undefined : URL.createObjectURL(source);
+    if (preview) previews.current.push(preview);
+    return { id, kind, name: source.name, state: "unggah", progress: 0, preview, source };
+  }, []);
+  /** Hapus salinannya di server. Berkas dari versi pengajuan yang lama tidak disentuh. */
+  const drop = useCallback((f: Upload) => {
+    if (f.fileId && (f.source || scope !== "revisi")) post("/api/unggah/hapus", { scope, file_id: f.fileId }).catch(() => { /* Berkas yatim dibersihkan server dalam 24 jam. */ });
+  }, [scope]);
+
+  const add = useCallback((kind: FileKind, list: File[]) => {
+    const made = list.map((source) => make(crypto.randomUUID(), kind, source));
     setFiles((l) => [...l, ...made]);
     for (const m of made) if (m.source) void send(m.id, kind, m.source);
     return made;
-  }, [send]);
-  const remove = useCallback((f: Upload) => {
-    setFiles((l) => l.filter((x) => x.id !== f.id));
-    if (f.fileId && f.source) post("/api/unggah/hapus", { scope, file_id: f.fileId }).catch(() => { /* Berkas yatim dibersihkan server dalam 24 jam. */ });
-  }, [scope]);
+  }, [make, send]);
+  /** Fotonya diganti di tempat, jadi barang yang sudah memilih nota ini tetap terhubung. Mengembalikan pesan bila berkas barunya ditolak. */
+  const replace = useCallback((f: Upload, source: File): string | undefined => {
+    const made = make(f.id, f.kind, source);
+    if (!made.source) return made.error;
+    setFiles((l) => l.map((x) => (x.id === f.id ? made : x)));
+    drop(f);
+    void send(f.id, f.kind, source);
+  }, [drop, make, send]);
+  const remove = useCallback((f: Upload) => { setFiles((l) => l.filter((x) => x.id !== f.id)); drop(f); }, [drop]);
   const retry = useCallback((f: Upload) => { if (f.source) void send(f.id, f.kind, f.source); }, [send]);
+  /** Berkas yang sudah sampai di server sebelum halaman dimuat ulang. Fotonya sendiri tidak pernah disimpan di browser. */
+  const restore = useCallback((list: Pick<Upload, "id" | "kind" | "name" | "fileId">[]) => setFiles(list.map((f) => ({ ...f, state: "siap", progress: 100 }))), []);
+  /** Sesi unggah di server berakhir: kirim ulang yang fotonya masih ada di halaman ini, sisanya minta dipilih lagi. */
+  const restart = () => {
+    for (const f of files) {
+      if (f.source) void send(f.id, f.kind, f.source);
+      else if (scope !== "revisi") patch(f.id, { state: "gagal", fileId: undefined, error: "Sesi unggahnya berakhir. Pilih ulang berkas ini." });
+    }
+  };
   const of = (kind: FileKind) => files.filter((f) => f.kind === kind);
-  return { files, of, add, remove, retry, busy: files.some((f) => f.state === "unggah" || f.state === "periksa") };
+  return { files, of, add, replace, remove, retry, restore, restart, busy: files.some((f) => f.state === "unggah" || f.state === "periksa") };
 }
 export type Uploads = ReturnType<typeof useUploads>;
 
+const iconButton = "grid h-11 w-11 place-items-center rounded-full hover:bg-black/5";
 export function UploadBox({ uploads, kind, title, hint, error, max = 1, onAdded }: { uploads: Uploads; kind: FileKind; title: string; hint: string; error?: string; max?: number; onAdded?: (u: Upload[]) => void }) {
   const list = uploads.of(kind);
   const gallery = useRef<HTMLInputElement>(null), camera = useRef<HTMLInputElement>(null);
-  const [replacing, setReplacing] = useState<Upload | null>(null);
+  const target = useRef("");
+  const [note, setNote] = useState("");
+  // Sasaran "Ganti" selalu ditentukan lagi tiap kali tombolnya ditekan, jadi batal memilih tidak terbawa ke foto berikutnya.
+  const open = (el: HTMLInputElement | null, replacing = "") => { target.current = replacing; el?.click(); };
   const pick = (el: HTMLInputElement) => {
-    if (el.files?.length) {
-      const made = uploads.add(kind, [...el.files].slice(0, Math.max(1, max - list.length + (replacing ? 1 : 0))));
-      if (replacing) uploads.remove(replacing);
-      setReplacing(null);
-      onAdded?.(made);
-    }
+    let picked = [...(el.files ?? [])], message = "";
     el.value = "";
+    if (!picked.length) return;
+    const old = el === gallery.current ? list.find((f) => f.id === target.current) : undefined, room = max - list.length;
+    target.current = "";
+    if (old) {
+      const refused = uploads.replace(old, picked[0]!);
+      if (refused) message = `${refused} Berkas yang lama tetap dipakai.`;
+      picked = picked.slice(1);
+    }
+    if (picked.length > room) message = `Maksimal ${max} berkas, jadi ${picked.length - room} yang terakhir tidak ikut.`;
+    const made = uploads.add(kind, picked.slice(0, room));
+    setNote(message);
+    if (made.length) onAdded?.(made);
   };
   const errId = `berkas-${kind}-error`;
   return (
@@ -122,22 +168,23 @@ export function UploadBox({ uploads, kind, title, hint, error, max = 1, onAdded 
               {f.state === "gagal" && <p role="alert" className="mt-0.5 text-sm text-primary-dark">{f.error}</p>}
             </div>
             <div className="flex shrink-0 flex-col min-[420px]:flex-row">
-              {f.state === "gagal" && f.source && <button type="button" onClick={() => uploads.retry(f)} aria-label={`Coba lagi unggah ${f.name}`} className="grid h-11 w-11 place-items-center rounded-full hover:bg-black/5"><RefreshCw size={18} aria-hidden /></button>}
-              {f.state === "siap" && <button type="button" onClick={() => { setReplacing(f); gallery.current?.click(); }} aria-label={`Ganti ${f.name}`} className="grid h-11 w-11 place-items-center rounded-full hover:bg-black/5"><ImagePlus size={18} aria-hidden /></button>}
-              <button type="button" onClick={() => uploads.remove(f)} aria-label={`Hapus ${f.name}`} className="grid h-11 w-11 place-items-center rounded-full text-primary-dark hover:bg-primary-light"><Trash2 size={18} aria-hidden /></button>
+              {f.state === "gagal" && f.source && <button type="button" onClick={() => uploads.retry(f)} aria-label={`Coba lagi unggah ${f.name}`} className={iconButton}><RefreshCw size={18} aria-hidden /></button>}
+              {(f.state === "siap" || f.state === "gagal") && <button type="button" onClick={() => open(gallery.current, f.id)} aria-label={`Ganti ${f.name}`} className={iconButton}><ImagePlus size={18} aria-hidden /></button>}
+              <button type="button" onClick={() => { setNote(""); uploads.remove(f); }} aria-label={`Hapus ${f.name}`} className="grid h-11 w-11 place-items-center rounded-full text-primary-dark hover:bg-primary-light"><Trash2 size={18} aria-hidden /></button>
             </div>
           </li>
         ))}
       </ul>
       {list.length < max && (
         <div className={cx("mt-3 flex flex-wrap gap-2 rounded-xl border border-dashed p-3", error ? "border-primary" : "border-edge")}>
-          <Button variant="garis" onClick={() => camera.current?.click()}><Camera size={18} aria-hidden />Ambil foto</Button>
-          <Button variant="garis" onClick={() => { setReplacing(null); gallery.current?.click(); }}><ImagePlus size={18} aria-hidden />Pilih berkas</Button>
+          <Button variant="garis" onClick={() => open(camera.current)}><Camera size={18} aria-hidden />Ambil foto</Button>
+          <Button variant="garis" onClick={() => open(gallery.current)}><ImagePlus size={18} aria-hidden />Pilih berkas</Button>
         </div>
       )}
       <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" tabIndex={-1} aria-label={`Kamera ${title}`} onChange={(e) => pick(e.currentTarget)} />
       <input ref={gallery} type="file" accept={ACCEPTED_MIME.join(",")} multiple={max > 1} className="hidden" tabIndex={-1} aria-label={`Berkas ${title}`} onChange={(e) => pick(e.currentTarget)} />
-      {error && <p id={errId} role="alert" className="mt-2 text-sm font-medium text-primary-dark">{error}</p>}
+      <p role="status" className={cx("text-sm text-body", note && "mt-2")}>{note}</p>
+      {error && <p id={errId} role="alert" className="mt-2 scroll-mt-24 text-sm font-medium text-primary-dark">{error}</p>}
     </div>
   );
 }

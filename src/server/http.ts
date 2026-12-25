@@ -7,6 +7,8 @@ import { serviceClient } from "./supabase";
 export class AppError extends Error {
   constructor(public code: string, message: string, public status = 400) { super(message); }
 }
+/** Dibedakan dari SESI_BERAKHIR (sesi unggah), karena jalan keluarnya masuk lagi, bukan mengunggah ulang. */
+export const signedOut = () => new AppError("BELUM_MASUK", "Sesi masukmu sudah berakhir. Masuk lagi di tab baru, lalu ulangi di sini. Isianmu tidak hilang.", 401);
 const STATUS: Record<string, number> = {
   TIDAK_BERWENANG: 403, BUTUH_MFA: 403, TIDAK_DITEMUKAN: 404, STATUS_BERUBAH: 409, SEDANG_DIPROSES: 409, IDEMPOTENSI_BEDA: 409,
   MUNGKIN_GANDA: 409, NOTA_GANDA: 409, BUKAN_REVISI: 409, SESI_BERAKHIR: 401,
@@ -16,7 +18,8 @@ const STATUS: Record<string, number> = {
 export function fromDb(error: { message: string; code?: string }): AppError {
   const m = /^([A-Z_]+)\|(.+)$/s.exec(error.message);
   if (m) return new AppError(m[1]!, m[2]!, STATUS[m[1]!] ?? 400);
-  if (error.code === "42501" || error.code === "PGRST301") return new AppError("TIDAK_BERWENANG", "Sesi berakhir atau akun tidak punya hak.", 403);
+  if (error.code === "PGRST301") return signedOut();
+  if (error.code === "42501") return new AppError("TIDAK_BERWENANG", "Akun kamu tidak punya hak untuk tindakan ini.", 403);
   console.error("[db]", error.code ?? "tanpa-kode");
   if (error.code?.startsWith("23") || error.code?.startsWith("22")) return new AppError("ISIAN_TIDAK_SAH", "Ada isian yang tidak sah. Periksa lagi datanya.");
   return new AppError("GAGAL", "Sistem sedang bermasalah. Coba lagi sebentar.", 500);

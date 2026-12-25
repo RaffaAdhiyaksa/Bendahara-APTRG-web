@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 export class ApiError extends Error {
   constructor(public code: string, message: string, public fields: { path: string; message: string }[] = []) { super(message); }
 }
@@ -11,4 +13,7 @@ export async function post<T = { ok: true }>(url: string, body: unknown = {}, ti
   if (!r.ok) throw new ApiError(d?.code ?? "GAGAL", d?.message ?? "Sistem sedang bermasalah. Coba lagi sebentar.", d?.fields);
   return d as T;
 }
+const noChange = () => () => {};
+/** `false` sampai halaman siap dipakai. Tombol kirim mati dulu, supaya form tidak terkirim mentah oleh browser. */
+export const useReady = () => useSyncExternalStore(noChange, () => true, () => false);
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Terjadi galat. Coba lagi.");

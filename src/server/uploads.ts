@@ -50,8 +50,9 @@ export async function startUpload(scope: Scope, input: z.infer<typeof uploadStar
   const usage: StorageUsage = await must(db.rpc("storage_usage"));
   if (scope !== "staf" && usage.bytes > STORAGE_LIMIT * 0.95) throw new AppError("PENYIMPANAN_PENUH", "Penyimpanan bukti sedang penuh. Kabari bendahara, lalu coba lagi nanti.", 507);
   const session = await ensureSession(scope);
-  const { count } = await db.from("files").select("id", { count: "exact", head: true }).eq("upload_session_id", session.id);
-  if ((count ?? 0) >= 70) throw new AppError("TERLALU_SERING", "Batas 70 berkas per sesi sudah tercapai.", 429);
+  // Yang sudah terlampir tidak dihitung, supaya bendahara yang mencatat banyak transaksi seharian tidak mentok.
+  const { count } = await db.from("files").select("id", { count: "exact", head: true }).eq("upload_session_id", session.id).is("transaction_id", null);
+  if ((count ?? 0) >= 70) throw new AppError("TERLALU_SERING", "Terlalu banyak berkas yang belum dikirim. Hapus yang tidak dipakai, lalu coba lagi.", 429);
   const id = crypto.randomUUID();
   const path = `${session.id}/${id}`;
   await must(db.from("files").insert({ id, upload_session_id: session.id, kind: input.kind, storage_path: path, original_name: input.name, mime: input.mime, size_bytes: input.size }).select("id"));

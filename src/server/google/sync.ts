@@ -109,5 +109,6 @@ export async function cleanup(injected?: GoogleApi) {
   }
   await db.from("upload_sessions").delete().lt("expires_at", ago(24));
   await db.from("rate_limits").delete().lt("window_start", ago(48));
+  await db.from("settings").update({ cleaned_at: new Date().toISOString() }).eq("id", true);
   return { orphans: orphans?.length ?? 0, stray: stray?.length ?? 0, cleared };
 }

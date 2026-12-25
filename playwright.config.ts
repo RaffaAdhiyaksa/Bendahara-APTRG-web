@@ -14,6 +14,6 @@ export default defineConfig({
   projects: [
     { name: "siap", testMatch: /siap\.setup\.ts/ },
     ...ukuran.map(([name, width, height]) => ({ name, testMatch: /alur\.spec\.ts/, dependencies: ["siap"], use: { viewport: { width, height }, hasTouch: width < 1000, isMobile: width < 700 } })),
-    { name: "khusus", testMatch: /(khusus|pengelola)\.spec\.ts/, dependencies: ["siap"], use: { viewport: { width: 390, height: 844 } } },
+    { name: "khusus", testMatch: /(khusus|pengelola|regresi)\.spec\.ts/, dependencies: ["siap"], use: { viewport: { width: 390, height: 844 } } },
   ],
 });

@@ -1,7 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { AppError } from "./http";
+import { AppError, signedOut } from "./http";
 import { sessionClient } from "./supabase";
 
 export type Staff = { id: string; name: string; username: string; role: "B1" | "B2" | "LIHAT"; permissions: string[]; mfa: "tidak_ada" | "perlu_kode" | "terverifikasi" };
@@ -31,7 +31,7 @@ export async function requireTreasurer(): Promise<Staff> {
 }
 export async function requireStaff(permission?: string): Promise<Staff> {
   const s = await getStaff();
-  if (!s) throw new AppError("SESI_BERAKHIR", "Sesi berakhir. Masuk lagi.", 401);
+  if (!s) throw signedOut();
   if (permission && !s.permissions.includes(permission)) throw new AppError("TIDAK_BERWENANG", "Akun kamu tidak punya hak untuk tindakan ini.", 403);
   return s;
 }

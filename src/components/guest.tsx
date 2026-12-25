@@ -3,21 +3,26 @@ import { ArrowRight, Check, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { messageOf, post } from "@/lib/client";
+import { messageOf, post, useReady } from "@/lib/client";
 import { isDirect, type SavedProfile, type Status, rupiah, tanggal, waktu } from "@/lib/domain";
 import { lookupSchema } from "@/lib/schema";
 import { ReceiptView } from "./receipt";
 import { RefreshOnReturn } from "./refresh";
-import { type RevisionData, SubmissionForm, type Submitted, type Team } from "./submission-form";
+import { type RevisionData, SubmissionForm, type SubmitResult, type Team } from "./submission-form";
 import { Button, Card, cx, describe, Field, LateBadge, Notice, PageTitle } from "./ui";
 import { Spinner } from "./uploads";
 
 export function NewSubmission({ teams, latePolicy, saved, mine }: { teams: Team[]; latePolicy: string | null; saved: SavedProfile | null; mine: Status[] }) {
-  const [done, setDone] = useState<Submitted | null>(null);
+  const [done, setDone] = useState<SubmitResult | null>(null);
   const [known, setKnown] = useState(saved);
+  const [round, setRound] = useState(0);
   // Yang perlu diperbaiki selalu di atas, sisanya dari yang terbaru.
   const recent = known ? [...mine].sort((a, b) => Number(b.review_status === "PERLU_REVISI") - Number(a.review_status === "PERLU_REVISI")).slice(0, 3) : [];
-  if (done) return <ReceiptView data={done} teams={teams} />;
+  const reset = (forget: boolean) => {
+    if (forget) { setKnown(null); void post("/api/perangkat/lupa").catch(() => { /* cookie tetap ada, bisa dihapus lagi dari Cek Status */ }); }
+    setRound(round + 1);
+  };
+  if (done) return <ReceiptView data={done} />;
   return (
     <>
       <PageTitle sub="Isi pembelian dan lampirkan notanya, lalu bendahara memeriksa dan menyelesaikan pembayarannya.">Ajukan Pembelian</PageTitle>
@@ -31,8 +36,7 @@ export function NewSubmission({ teams, latePolicy, saved, mine }: { teams: Team[
         </section>
       )}
       {/* key: mengosongkan isian berarti mulai dari form baru. */}
-      <SubmissionForm key={known ? "ingat" : "kosong"} mode="baru" teams={teams} latePolicy={latePolicy} saved={known} onForget={() => { setKnown(null); void post("/api/perangkat/lupa").catch(() => { /* cookie tetap ada, bisa dihapus lagi dari Cek Status */ }); }}
-        onDone={(s) => { setDone(s); window.scrollTo({ top: 0 }); }} />
+      <SubmissionForm key={round} mode="baru" teams={teams} latePolicy={latePolicy} saved={known} onReset={reset} onDone={(r) => { setDone(r); window.scrollTo({ top: 0 }); }} />
     </>
   );
 }
@@ -74,14 +78,13 @@ function StatusCard({ s, children }: { s: Status; children?: ReactNode }) {
 }
 
 export function TrackStatus({ teams, latePolicy, mine }: { teams: Team[]; latePolicy: string | null; mine: Status[] }) {
-  const router = useRouter();
-  const [d, set] = useState({ code: "", wa: "" });
+  const router = useRouter(), ready = useReady();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
   const [found, setFound] = useState<Status | null>(null);
   const [revision, setRevision] = useState<RevisionData | null>(null);
-  const [done, setDone] = useState<Submitted | null>(null);
+  const [done, setDone] = useState<SubmitResult | null>(null);
   const cancel = useRef<HTMLDialogElement>(null);
   const [target, setTarget] = useState<Status | null>(null);
 
@@ -99,12 +102,27 @@ export function TrackStatus({ teams, latePolicy, mine }: { teams: Team[]; latePo
     return () => window.removeEventListener("hashchange", read);
   }, [router]);
 
-  if (done) return <ReceiptView data={done} teams={teams} revised />;
-  if (revision) return (<><PageTitle sub="Perbaiki bagian yang diminta. Tenggat tetap dihitung dari pengajuan pertama.">Revisi {revision.code}</PageTitle><SubmissionForm mode="revisi" teams={teams} latePolicy={latePolicy} revision={revision} onDone={(s) => { setDone(s); window.scrollTo({ top: 0 }); }} /></>);
+  // Revisi punya entri riwayat sendiri, jadi tombol Kembali HP menutupnya dan tidak keluar dari Cek Status. Sisa langkah dari sebelum halaman dimuat ulang dilewati.
+  useEffect(() => {
+    const left = Number(history.state?.langkah ?? -1);
+    if (left >= 0) history.go(-left - 1);
+    const back = (e: PopStateEvent) => { if (e.state?.langkah === undefined) setRevision(null); };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
+
+  if (done) return <ReceiptView data={done} revised />;
+  if (revision) return (<><PageTitle sub="Perbaiki bagian yang diminta. Tenggat tetap dihitung dari pengajuan pertama.">Revisi {revision.code}</PageTitle><SubmissionForm mode="revisi" teams={teams} latePolicy={latePolicy} revision={revision} onDone={(r) => { setDone(r); window.scrollTo({ top: 0 }); }} /></>);
 
   const act = async (name: string, fn: () => Promise<unknown>) => { setBusy(name); setProblem(""); try { await fn(); } catch (e) { setProblem(messageOf(e)); } finally { setBusy(""); } };
-  const lookup = () => {
-    const p = lookupSchema.safeParse(d);
+  const revise = async (code: string) => {
+    const data = await post<RevisionData>("/api/revisi/buka", { code });
+    history.pushState({ langkah: 0 }, "");
+    setRevision(data);
+    window.scrollTo({ top: 0 });
+  };
+  const lookup = (form: HTMLFormElement) => {
+    const d = Object.fromEntries(new FormData(form)), p = lookupSchema.safeParse(d);
     setFound(null);
     if (!p.success) return setErrors(Object.fromEntries(p.error.issues.map((i) => [String(i.path[0]), i.message])));
     setErrors({});
@@ -122,7 +140,7 @@ export function TrackStatus({ teams, latePolicy, mine }: { teams: Team[]; latePo
             <li key={s.code} className="masuk"><StatusCard s={s}>
               {["MENUNGGU", "PERLU_REVISI"].includes(s.review_status) && (
                 <div className="mt-4 flex flex-wrap gap-2">
-                  {s.review_status === "PERLU_REVISI" && <Button disabled={!!busy} onClick={() => act(s.code, async () => { setRevision(await post<RevisionData>("/api/revisi/buka", { code: s.code })); window.scrollTo({ top: 0 }); })}>{busy === s.code ? <><Spinner />Membuka…</> : "Perbaiki pengajuan"}</Button>}
+                  {s.review_status === "PERLU_REVISI" && <Button disabled={!!busy} onClick={() => act(s.code, () => revise(s.code))}>{busy === s.code ? <><Spinner />Membuka…</> : "Perbaiki pengajuan"}</Button>}
                   <Button variant="halus" disabled={!!busy} onClick={() => { setTarget(s); cancel.current?.showModal(); }}>Batalkan pengajuan</Button>
                 </div>
               )}
@@ -130,12 +148,12 @@ export function TrackStatus({ teams, latePolicy, mine }: { teams: Team[]; latePo
           ))}
         </ul>
         <Card title={mine.length ? "Cari pengajuan lain" : "Cari pengajuan"}>
-          <form noValidate className="space-y-5" onSubmit={(e) => { e.preventDefault(); lookup(); }}>
+          <form method="post" noValidate className="space-y-5" onSubmit={(e) => { e.preventDefault(); lookup(e.currentTarget); }}>
             <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="Kode pengajuan" id="code" error={errors.code}><input className="control tabular uppercase" autoComplete="off" autoCapitalize="characters" placeholder="RB-2627-0001" {...describe("code", errors.code)} value={d.code} onChange={(e) => set({ ...d, code: e.target.value })} /></Field>
-              <Field label="Nomor WhatsApp" id="wa" error={errors.wa}><input className="control tabular" inputMode="tel" autoComplete="tel" placeholder="0812 3456 7890" {...describe("wa", errors.wa)} value={d.wa} onChange={(e) => set({ ...d, wa: e.target.value })} /></Field>
+              <Field label="Kode pengajuan" id="code" error={errors.code} hint="Diawali RB atau PL, ada di tanda terima."><input name="code" className="control tabular uppercase" autoComplete="off" autoCapitalize="characters" placeholder="RB-2627-0001" {...describe("code", errors.code, true)} /></Field>
+              <Field label="Nomor WhatsApp" id="wa" error={errors.wa} hint="Yang diisi saat mengajukan."><input name="wa" className="control tabular" inputMode="tel" autoComplete="tel" placeholder="0812 3456 7890" {...describe("wa", errors.wa, true)} /></Field>
             </div>
-            <Button type="submit" variant={mine.length ? "garis" : "utama"} disabled={!!busy} className="w-full sm:w-auto">{busy === "cari" ? <><Spinner />Mencari…</> : "Cek status"}</Button>
+            <Button type="submit" variant={mine.length ? "garis" : "utama"} disabled={!!busy || !ready} className="w-full sm:w-auto">{busy === "cari" ? <><Spinner />Mencari…</> : "Cek status"}</Button>
           </form>
         </Card>
         {found && <div role="status" className="masuk"><StatusCard s={found}>{found.review_status === "PERLU_REVISI" && <p className="mt-3 text-sm text-body">Untuk memperbaikinya, buka link status yang kamu simpan atau minta bendahara mengirim ulang ke WhatsApp-mu.</p>}</StatusCard></div>}

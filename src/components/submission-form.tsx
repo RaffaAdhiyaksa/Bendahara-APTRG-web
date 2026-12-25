@@ -1,16 +1,16 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeft, ArrowRight, Copy, Eye, EyeOff, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, type FieldPath, type Resolver, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { ApiError, messageOf, post } from "@/lib/client";
+import { ApiError, messageOf, post, useReady } from "@/lib/client";
 import { addDays, deadlineFor, isDirect, isLate, type FileKind, rupiah, type SavedProfile, splitByTeam, subtotal, tanggal, wibDate } from "@/lib/domain";
 import { guestReimburseSchema, itemSchema, paymentSchema, purchaseSchema, recipientSchema, recordSchema, reviseRecipient } from "@/lib/schema";
 import { BankInput } from "./bank";
 import { MoneyInput } from "./money";
-import { Badge, Button, Card, cx, describe, Field, Notice } from "./ui";
-import { Spinner, type Upload, UploadBox, useUploads } from "./uploads";
+import { Badge, Button, Card, cx, describe, Field, Notice, Problem } from "./ui";
+import { REUPLOADING, Spinner, type Upload, UploadBox, useUploads } from "./uploads";
 
 export type Team = { id: string; name: string };
 export type Kind = "REIMBURSE" | "LANGSUNG";
@@ -26,11 +26,15 @@ export type RevisionData = {
   recipient_bank: string | null; recipient_name: string | null; recipient_last4: string | null; team_ids: string[];
   items: { name: string; qty: number; unit: string; unit_price: number; receipt_file_id: string }[]; files: { id: string; kind: FileKind; name: string }[];
 };
-export type SubmitResult = { receipt: { code: string; total: number; is_late: boolean; submitted_at: string; review_status: string; payment_status: string }; token?: string; wa?: string | null };
-export type Submitted = { result: SubmitResult; values: FormValues; note?: string };
+/** `stored`: kiriman sebelumnya ternyata sudah tersimpan, dan ini tanda terimanya. */
+export type SubmitResult = {
+  receipt: { id?: string; code: string; total: number; is_late: boolean; submitted_at: string; review_status: string; payment_status: string; buyer_name: string; contact_wa: string | null; purchase_date: string; teams: string[]; item_count: number };
+  stored?: true; token?: string; wa?: string | null;
+};
+export const STORED = "Kiriman pertamamu ternyata sudah tersimpan sebelum koneksi putus. Perubahan setelah itu tidak ikut tersimpan.";
 type Mode = "baru" | "revisi" | "staf";
 
-const DRAFT = "aptrg-draf-pengajuan";
+const DRAFT = "aptrg-draf-pengajuan", FORM = "form-pembelian";
 const emptyItem = { name: "", qty: "1", unit: "pcs", unit_price: undefined, receipt_file_id: "" };
 const EMPTY: FormValues = {
   kind: "REIMBURSE",
@@ -44,10 +48,11 @@ const KINDS: Record<"baru" | "staf", [Kind, string, string][]> = {
 const STEP_FIELDS: FieldPath<FormValues>[][] = [
   ["buyer_name", "contact_wa", "purpose", "team_ids", "purchase_date", "late_reason"], ["items"], ["recipient", "declared", "fund_source", "payment", "duplicate_note"],
 ];
+const MISSING: Partial<Record<FileKind, string>> = { NOTA: "Unggah minimal satu nota.", ACC_KAPTEN: "Unggah screenshot chat ACC kapten.", BUKTI_BAYAR: "Unggah bukti pembayaran." };
 
 /** Rekening lama yang boleh dipakai tanpa mengetik nomornya lagi, selama banknya tidak diganti. */
 type KnownAccount = { bank: string; last4: string };
-function schemaFor(mode: Mode, kind: Kind, submittedAt: string | undefined, known: KnownAccount | null) {
+function schemaFor(mode: Mode, kind: Kind, known: KnownAccount | null, late: (date: string) => boolean) {
   const direct = recordSchema.options[1].shape, paysNow = kind === "LANGSUNG" && mode === "staf";
   const shape = purchaseSchema.extend({
     items: z.array(itemSchema).min(1).max(50),
@@ -62,7 +67,7 @@ function schemaFor(mode: Mode, kind: Kind, submittedAt: string | undefined, know
       ctx.addIssue({ code: "custom", path: ["recipient", "account"], message: "Banknya diganti. Isi juga nomor rekeningnya." });
     }
     if (v.purchase_date > wibDate()) ctx.addIssue({ code: "custom", path: ["purchase_date"], message: "Tanggal pembelian tidak boleh di masa depan." });
-    if (kind === "REIMBURSE" && isLate(v.purchase_date, submittedAt ? new Date(submittedAt) : new Date()) && v.late_reason.length < 5) {
+    if (kind === "REIMBURSE" && late(v.purchase_date) && v.late_reason.length < 5) {
       ctx.addIssue({ code: "custom", path: ["late_reason"], message: "Tulis alasan keterlambatan, minimal 5 karakter." });
     }
   });
@@ -72,35 +77,69 @@ const fromSaved = (s: SavedProfile): FormValues => ({
   ...EMPTY, buyer_name: s.buyer_name, contact_wa: s.contact_wa ? `0${s.contact_wa.slice(2)}` : "", team_ids: s.team_ids,
   ...(s.account ? { recipient: { bank: s.account.bank, account: "", name: s.account.name, account_from: s.code } } : {}),
 });
-function fromRevision(r: RevisionData): { values: FormValues; files: Upload[] } {
+const fromRevision = (r: RevisionData): FormValues => ({
+  ...EMPTY, kind: isDirect(r.code) ? "LANGSUNG" : "REIMBURSE", buyer_name: r.buyer_name, contact_wa: r.contact_wa ?? "", purpose: r.purpose, team_ids: r.team_ids, purchase_date: r.purchase_date, late_reason: r.late_reason ?? "",
+  items: r.items.map((i) => ({ ...i, qty: String(Number(i.qty)).replace(".", ",") })), recipient: { bank: r.recipient_bank ?? "", account: "", name: r.recipient_name ?? "" },
+});
+const activeOnly = (ids: string[], teams: Team[]) => ids.filter((id) => teams.some((t) => t.id === id));
+/** Isian awal, dihitung sekali. Tim yang sudah tidak aktif dilepas, karena pilihannya tidak lagi tampil dan server akan menolaknya. */
+function startFrom(mode: Mode, teams: Team[], revision?: RevisionData, saved?: SavedProfile | null) {
+  const values = revision ? fromRevision(revision) : saved ? fromSaved(saved) : mode === "staf" ? { ...EMPTY, fund_source: "Kas APTRG" } : EMPTY, team_ids = activeOnly(values.team_ids, teams);
+  const files = (revision?.files ?? []).map((f): Upload => ({ id: f.id, fileId: f.id, kind: f.kind, name: f.name, state: "siap", progress: 100 }));
+  const known: KnownAccount | null = revision ? (revision.recipient_bank && revision.recipient_last4 ? { bank: revision.recipient_bank, last4: revision.recipient_last4 } : null) : saved?.account ?? null;
+  return { values: { ...values, team_ids }, files, known, dropped: team_ids.length < values.team_ids.length };
+}
+
+/** Draf hanya di tab ini, tanpa rekening dan foto, supaya isian selamat bila kamera menutup tab. Kuncinya ikut, jadi kiriman yang sempat putus tidak menjadi dua. */
+type Draft = Partial<Omit<FormValues, "recipient" | "declared" | "payment">> & { files?: Pick<Upload, "id" | "kind" | "name" | "fileId">[]; key?: string };
+function readDraft(): Draft | null { try { return JSON.parse(sessionStorage.getItem(DRAFT) ?? "null") as Draft | null; } catch { return null; } }
+export function dropDraft() { try { sessionStorage.removeItem(DRAFT); } catch { /* penyimpanan diblokir */ } }
+function writeDraft({ kind, buyer_name, contact_wa, purpose, team_ids, purchase_date, late_reason, items }: FormValues, uploads: Upload[], key: string) {
+  const files = uploads.filter((f) => f.state === "siap").map(({ id, kind, name, fileId }) => ({ id, kind, name, fileId }));
+  const draft: Draft = {
+    kind, buyer_name, contact_wa, purpose, team_ids, purchase_date, late_reason, files, key: key || undefined,
+    items: items.map((i) => ({ ...i, receipt_file_id: files.some((f) => f.id === i.receipt_file_id) ? i.receipt_file_id : "" })),
+  };
+  try { sessionStorage.setItem(DRAFT, JSON.stringify(draft)); } catch { /* penyimpanan penuh atau diblokir */ }
+}
+/** Yang sempat diketik atau dipilih sebelum halaman siap. Saat itu isiannya baru ada di layar, belum dikenal form. */
+function typedEarly(start: FormValues): Partial<FormValues> {
+  const el = document.getElementById(FORM);
+  if (!(el instanceof HTMLFormElement)) return {};
+  const f = new FormData(el), kind = f.get("kind"), team_ids = f.getAll("team_ids").map(String), set = (ids: string[]) => [...ids].sort().join();
   return {
-    values: {
-      ...EMPTY, kind: isDirect(r.code) ? "LANGSUNG" : "REIMBURSE", buyer_name: r.buyer_name, contact_wa: r.contact_wa ?? "", purpose: r.purpose, team_ids: r.team_ids, purchase_date: r.purchase_date, late_reason: r.late_reason ?? "",
-      items: r.items.map((i) => ({ ...i, qty: String(Number(i.qty)).replace(".", ",") })), recipient: { bank: r.recipient_bank ?? "", account: "", name: r.recipient_name ?? "" },
-    },
-    files: r.files.map((f) => ({ id: f.id, fileId: f.id, kind: f.kind, name: f.name, state: "siap", progress: 100 })),
+    ...Object.fromEntries((["buyer_name", "contact_wa", "purpose", "purchase_date"] as const).map((k) => [k, String(f.get(k) ?? "")]).filter(([, x]) => x)),
+    ...(kind && kind !== start.kind ? { kind: kind as Kind } : {}), ...(set(team_ids) !== set(start.team_ids) ? { team_ids } : {}),
   };
 }
 
-export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onForget, request = post, onDone }: {
-  mode: Mode; teams: Team[]; latePolicy: string | null; revision?: RevisionData; saved?: SavedProfile | null; onForget?: () => void; request?: typeof post; onDone: (s: Submitted) => void;
+export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onReset, request = post, onDone }: {
+  mode: Mode; teams: Team[]; latePolicy: string | null; revision?: RevisionData; saved?: SavedProfile | null; /** Mulai dari form kosong; `forget` ikut melupakan data perangkat. */ onReset?: (forget: boolean) => void; request?: typeof post; onDone: (r: SubmitResult) => void;
 }) {
-  const start = useMemo(() => (revision ? fromRevision(revision) : { values: saved ? fromSaved(saved) : EMPTY, files: [] }), [revision, saved]);
-  const known = useMemo<KnownAccount | null>(() => (revision ? (revision.recipient_bank && revision.recipient_last4 ? { bank: revision.recipient_bank, last4: revision.recipient_last4 } : null) : saved?.account ?? null), [revision, saved]);
+  const ready = useReady();
+  const [start] = useState(() => startFrom(mode, teams, revision, saved));
+  const [typed] = useState(() => (ready || typeof document === "undefined" ? {} : typedEarly(start.values)));
+  const { known } = start;
   const [step, setStep] = useState(0);
-  const [fileErrors, setFileErrors] = useState<{ nota?: string; acc?: string; bukti?: string }>({});
+  const [tick, setTick] = useState(0);
+  const [tried, setTried] = useState(-1);
   const [problem, setProblem] = useState<ApiError | null>(null);
   const [sending, setSending] = useState(false);
-  const [duplicate, setDuplicate] = useState(false);
+  const [duplicate, setDuplicate] = useState("");
+  const [restored, setRestored] = useState(false);
+  const [lateSince, setLateSince] = useState("");
   const [undo, setUndo] = useState<{ index: number; items: FormValues["items"] } | null>(null);
   const [showAccount, setShowAccount] = useState(false);
   const uploads = useUploads(mode, start.files);
+  const { files, restore } = uploads;
   const key = useRef("");
-  const lost = useRef<{ body: unknown; values: FormValues } | null>(null);
+  const filled = useRef<{ amount?: number; paid_on?: string }>({});
   const heading = useRef<HTMLHeadingElement>(null);
   const confirm = useRef<HTMLDialogElement>(null);
 
-  const resolver: Resolver<FormValues> = (v, c, o) => (zodResolver(schemaFor(mode, v.kind, revision?.first_submitted_at, known) as never) as unknown as Resolver<FormValues>)(v, c, o);
+  // Biasanya cukup jam perangkat. Bila server menilai terlambat karena jam perangkatnya meleset, penilaian server yang dipakai.
+  const isLateDate = (date: string) => date <= lateSince || isLate(date, revision ? new Date(revision.first_submitted_at) : new Date());
+  const resolver: Resolver<FormValues> = (v, c, o) => (zodResolver(schemaFor(mode, v.kind, known, isLateDate) as never) as unknown as Resolver<FormValues>)(v, c, o);
   const form = useForm<FormValues>({ defaultValues: start.values, mode: "onTouched", delayError: 250, resolver });
   const { register, control, setValue, getValues, trigger, reset, formState: { errors } } = form;
   const items = useFieldArray({ control, name: "items" });
@@ -108,98 +147,139 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
   // Bendahara yang mencatat sendiri sudah membayar. Anggota hanya mengajukan, dan bendahara membayar setelah memeriksa.
   const { kind } = v, reimburse = kind === "REIMBURSE", paysNow = !reimburse && mode === "staf";
 
+  // Langkah memakai riwayat browser, jadi tombol Kembali di HP mundur satu langkah dan tidak keluar dari form.
+  const at = useRef(0), reached = useRef(0);
+  const arrive = useRef<(() => void) | null>(null), drawn = useRef<(() => void) | null>(null);
+  /** Jalankan setelah layar selesai digambar ulang. */
+  const later = useCallback((fn: () => void) => { drawn.current = fn; setTick((t) => t + 1); }, []);
+  useEffect(() => { const run = drawn.current; drawn.current = null; run?.(); }, [tick]);
+  const show = useCallback((n: number, then?: () => void) => {
+    at.current = n; reached.current = Math.max(reached.current, n);
+    confirm.current?.close();
+    setStep(n);
+    later(then ?? (() => { heading.current?.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); }));
+  }, [later]);
+  useEffect(() => {
+    const before = history.scrollRestoration;
+    history.scrollRestoration = "manual";
+    const back = (e: PopStateEvent) => {
+      const then = arrive.current ?? undefined, n = Math.min(Number(e.state?.langkah ?? 0), reached.current);
+      arrive.current = null;
+      if (n === at.current) return;
+      if (!then) setProblem(null);
+      show(n, then);
+    };
+    window.addEventListener("popstate", back);
+    return () => { window.removeEventListener("popstate", back); history.scrollRestoration = before; };
+  }, [show]);
+  const go = (n: number, then?: () => void) => {
+    setProblem(null); setRestored(false);
+    if (n > at.current) { history.pushState({ langkah: n }, ""); show(n, then); }
+    else if (n < at.current) { arrive.current = then ?? null; history.go(n - at.current); }
+    else if (then) later(then);
+  };
+
   // Pesan salah hilang begitu isiannya diubah, bukan saat pindah kolom. Kalau tidak, halaman bergeser di tengah klik berikutnya dan kliknya meleset.
   useEffect(() => form.subscribe({ formState: { values: true }, callback: ({ name }) => { if (name && name !== "items" && form.getFieldState(name as FieldPath<FormValues>).error) void form.trigger(name as FieldPath<FormValues>); } }), [form]);
-  // Draf hanya di tab ini, tanpa rekening dan foto, supaya isian selamat bila kamera menutup tab.
+  // Sekali di awal: pulihkan draf tab ini, lalu yang sempat diketik sebelum halaman siap.
   useEffect(() => {
-    if (mode !== "baru") return;
-    try { const d = sessionStorage.getItem(DRAFT); if (d) reset({ ...start.values, ...Object.fromEntries(Object.entries(JSON.parse(d)).filter(([, x]) => (Array.isArray(x) ? x.length : x))) }); } catch { /* draf rusak diabaikan */ }
-  }, [mode, reset, start]);
+    const draft = mode === "baru" ? readDraft() : null, { files: sent = [], key: used = "", ...values } = draft ?? {}, n = mode === "revisi" ? 0 : Number(history.state?.langkah ?? 0);
+    const open = () => {
+      if (draft || Object.keys(typed).length) reset({ ...start.values, ...Object.fromEntries(Object.entries(values).filter(([, x]) => (Array.isArray(x) ? x.length : x))), ...(values.team_ids && { team_ids: activeOnly(values.team_ids, teams) }), ...typed });
+      if (sent.length) restore(sent);
+      key.current = used;
+      setRestored(!!(values.purpose || values.purchase_date || sent.length || values.items?.some((i) => i.name)));
+      if (n && draft) show(n); else if (n) history.go(-n);
+    };
+    open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- isian awal hanya dipasang sekali; daftar tim yang disegarkan tidak boleh menimpa ketikan
+  }, []);
+  // Langsung disimpan tiap ada perubahan. Dengan jeda, progres unggahan terus mengulang jedanya dan draf tidak pernah tersimpan selama foto diunggah.
+  const drafting = useRef<"belum" | "ya" | "selesai">("belum");
   useEffect(() => {
-    if (mode !== "baru") return;
-    const t = setTimeout(() => {
-      const { kind, buyer_name, contact_wa, purpose, team_ids, purchase_date, late_reason } = v;
-      try { sessionStorage.setItem(DRAFT, JSON.stringify({ kind, buyer_name, contact_wa, purpose, team_ids, purchase_date, late_reason, items: v.items.map((i) => ({ ...i, receipt_file_id: "" })) })); } catch { /* penyimpanan penuh atau diblokir */ }
-    }, 400);
-    return () => clearTimeout(t);
-  }, [mode, v]);
+    if (mode !== "baru" || drafting.current === "selesai") return;
+    // Putaran pertama masih isian kosong, sebelum draf di atas dipulihkan.
+    if (drafting.current === "belum") { drafting.current = "ya"; return; }
+    writeDraft(v, files, key.current);
+  }, [mode, v, files]);
 
   const notas = uploads.of("NOTA");
   const total = v.items.reduce((s, i) => s + subtotal(i.qty ?? "", i.unit_price ?? 0), 0);
   const split = splitByTeam(total, v.team_ids);
   const teamName = (id: string) => teams.find((t) => t.id === id)?.name ?? id;
-  const late = reimburse && !!v.purchase_date && isLate(v.purchase_date, revision ? new Date(revision.first_submitted_at) : new Date());
+  const late = reimburse && !!v.purchase_date && isLateDate(v.purchase_date);
   const err = (p: string): string | undefined => p.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], errors) as never as string | undefined;
   const msg = (p: string) => (err(p) as unknown as { message?: string } | undefined)?.message;
   const accMasked = v.recipient.account ? `•••• ${v.recipient.account.replace(/\D/g, "").slice(-4)}` : known ? `•••• ${known.last4} (${revision ? "tidak diubah" : "seperti sebelumnya"})` : "";
 
-  const go = (n: number) => { setStep(n); setProblem(null); requestAnimationFrame(() => { heading.current?.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); }); };
-  const checkFiles = () => {
-    const e: typeof fileErrors = {};
-    const ready = (k: FileKind) => uploads.of(k).some((f) => f.state === "siap");
-    if (!ready("NOTA")) e.nota = "Unggah minimal satu nota.";
-    else if (uploads.of("NOTA").some((f) => f.state === "gagal")) e.nota = "Ada nota yang gagal terunggah. Coba lagi atau hapus.";
-    if (!paysNow && !ready("ACC_KAPTEN")) e.acc = "Unggah screenshot chat ACC kapten.";
-    setFileErrors(e);
-    return !e.nota && !e.acc;
+  // Berkas yang diminta di tiap langkah. Yang masih diunggah boleh menyusul, yang gagal harus dibereskan dulu supaya tidak ada bukti yang hilang diam-diam.
+  const stepFiles: FileKind[][] = [[], paysNow ? ["NOTA", "INVOICE"] : ["NOTA", "ACC_KAPTEN", "INVOICE"], paysNow ? ["BUKTI_BAYAR"] : []];
+  const fileProblem = (k: FileKind) => { const list = uploads.of(k); return list.some((f) => f.state === "gagal") ? "Ada berkas yang gagal terunggah. Coba lagi, ganti, atau hapus." : list.length ? undefined : MISSING[k]; };
+  const fileError = (k: FileKind) => (tried >= stepFiles.findIndex((l) => l.includes(k)) ? fileProblem(k) : undefined);
+  /** Periksa satu langkah dan bawa layar ke hal pertama yang perlu dibetulkan. Nota ada di paling atas, berkas lain di bawah isiannya. */
+  const settle = async (n: number) => {
+    setTried((t) => Math.max(t, n));
+    const broken = stepFiles[n]!.find(fileProblem), ok = await trigger(STEP_FIELDS[n], { shouldFocus: broken !== "NOTA" });
+    if (broken && (ok || broken === "NOTA")) later(() => document.getElementById(`berkas-${broken}-error`)?.scrollIntoView({ block: "center" }));
+    return ok && !broken;
   };
   const next = async () => {
     // Nota tunggal otomatis dipakai semua barang. Pilihan ke nota yang sudah dihapus dikosongkan supaya dipilih ulang.
     if (step === 1) getValues("items").forEach((i, n) => { if (!notas.some((f) => f.id === i.receipt_file_id)) setValue(`items.${n}.receipt_file_id`, notas.length === 1 ? notas[0]!.id : ""); });
-    const fields = await trigger(STEP_FIELDS[step], { shouldFocus: true });
-    const files = step !== 1 || checkFiles();
-    if (!fields || !files) return;
-    if (uploads.busy) { setProblem(new ApiError("TUNGGU", "Tunggu sampai semua berkas selesai diunggah.")); return; }
-    if (step === 1 && paysNow && getValues("payment.amount") === undefined) setValue("payment.amount", total);
+    if (!(await settle(step))) return;
+    if (step === 1 && paysNow) {
+      // Biasanya dibayar pas dan di hari yang sama. Angka yang sudah diganti sendiri tidak ditimpa.
+      const { amount, paid_on } = getValues("payment"), date = getValues("purchase_date");
+      if (amount === undefined || amount === filled.current.amount) setValue("payment.amount", total);
+      if (!paid_on || paid_on === filled.current.paid_on) setValue("payment.paid_on", date);
+      filled.current = { amount: total, paid_on: date };
+    }
     go(step + 1);
   };
   const review = async () => {
     setProblem(null);
-    const ok = await trigger(undefined, { shouldFocus: true });
-    const proof = !paysNow || uploads.of("BUKTI_BAYAR").some((f) => f.state === "siap");
-    setFileErrors((e) => ({ ...e, bukti: proof ? undefined : "Unggah bukti pembayaran." }));
-    if (duplicate && getValues("duplicate_note").trim().length < 5) { form.setError("duplicate_note", { message: "Tulis alasan minimal 5 karakter." }); return; }
-    if (!checkFiles()) return go(1);
-    if (uploads.busy) return setProblem(new ApiError("TUNGGU", "Tunggu sampai semua berkas selesai diunggah."));
-    if (ok && proof) confirm.current?.showModal();
-    else setProblem(new ApiError("ISIAN", "Ada isian yang perlu diperbaiki. Cek juga langkah sebelumnya."));
+    await trigger();
+    const wrong = STEP_FIELDS.findIndex((names, n) => names.some((name) => form.getFieldState(name).error) || stepFiles[n]!.some(fileProblem));
+    if (wrong >= 0) return go(wrong, () => void settle(wrong));
+    if (duplicate && getValues("duplicate_note").trim().length < 5) return form.setError("duplicate_note", { message: "Tulis alasan minimal 5 karakter." }, { shouldFocus: true });
+    confirm.current?.showModal();
   };
 
   const send = async () => {
     confirm.current?.close();
     setSending(true); setProblem(null);
-    const d = getValues();
+    const d = getValues(), sent = (k: FileKind) => uploads.of(k).map((f) => f.fileId!);
     key.current ||= crypto.randomUUID();
-    const fileId = (id: string) => uploads.files.find((f) => f.id === id)?.fileId ?? id;
-    const first = (k: FileKind) => uploads.of(k).find((f) => f.state === "siap")?.fileId ?? null;
+    if (mode === "baru") writeDraft(d, files, key.current);
     const base = {
       buyer_name: d.buyer_name, contact_wa: d.contact_wa, purpose: d.purpose, team_ids: d.team_ids, purchase_date: d.purchase_date, late_reason: late ? d.late_reason : "",
-      items: d.items.map((i) => ({ ...i, receipt_file_id: fileId(i.receipt_file_id) })), acc_file_id: first("ACC_KAPTEN"),
-      invoice_file_ids: uploads.of("INVOICE").filter((f) => f.state === "siap").map((f) => f.fileId), idempotency_key: key.current,
+      items: d.items.map((i) => ({ ...i, receipt_file_id: files.find((f) => f.id === i.receipt_file_id)?.fileId ?? i.receipt_file_id })),
+      nota_file_ids: sent("NOTA"), acc_file_id: sent("ACC_KAPTEN")[0] ?? null, invoice_file_ids: sent("INVOICE"), idempotency_key: key.current,
     };
     const body = mode === "revisi" ? { ...base, recipient: reimburse ? d.recipient : null, declared: d.declared }
       : mode === "baru" ? { ...base, kind, ...(reimburse ? { recipient: d.recipient } : {}), declared: d.declared }
       : reimburse ? { ...base, kind, recipient: d.recipient, duplicate_note: d.duplicate_note }
-      : { ...base, kind, fund_source: d.fund_source, duplicate_note: d.duplicate_note, payment: { ...d.payment, proof_file_id: first("BUKTI_BAYAR") } };
-    const url = { baru: "/api/pengajuan", revisi: "/api/revisi/kirim", staf: "/api/bendahara/catat" }[mode];
-    const finish = (result: SubmitResult, values: FormValues, note?: string) => {
-      try { sessionStorage.removeItem(DRAFT); } catch { /* abaikan */ }
-      onDone({ result, values, note });
-    };
+      : { ...base, kind, fund_source: d.fund_source, duplicate_note: d.duplicate_note, payment: { ...d.payment, proof_file_id: sent("BUKTI_BAYAR")[0] ?? null } };
     try {
-      finish(await request<SubmitResult>(url, body), d);
+      const result = await request<SubmitResult>({ baru: "/api/pengajuan", revisi: "/api/revisi/kirim", staf: "/api/bendahara/catat" }[mode], body);
+      drafting.current = "selesai";
+      if (mode === "baru") dropDraft();
+      // Kembali ke halaman sebelum langkah pertama, supaya tombol Kembali dari tanda terima tidak membuka langkah yang sudah selesai.
+      const steps = at.current + (mode === "revisi" ? 1 : 0);
+      if (steps) history.go(-steps);
+      onDone(result);
     } catch (e) {
-      const a = e instanceof ApiError ? e : new ApiError("GAGAL", messageOf(e));
-      if (a.code === "JARINGAN") lost.current ??= { body, values: d };
-      // Kiriman yang responsnya hilang ternyata sudah masuk, lalu isian diubah: ambil tanda terima yang asli.
-      if (a.code === "IDEMPOTENSI_BEDA" && lost.current) {
+      let a = e instanceof ApiError ? e : new ApiError("GAGAL", messageOf(e));
+      if (a.code === "SESI_BERAKHIR") {
         try {
-          const old = lost.current;
-          return finish(await request<SubmitResult>(url, old.body), old.values, "Kiriman pertamamu ternyata sudah tersimpan sebelum koneksi putus. Perubahan setelah itu tidak ikut tersimpan.");
-        } catch { /* tampilkan galat aslinya */ }
+          if (revision) await request("/api/revisi/buka", { code: revision.code });
+          uploads.restart();
+          a = new ApiError(a.code, REUPLOADING);
+        } catch (e) { a = e instanceof ApiError ? e : a; }
       }
-      if (a.code === "MUNGKIN_GANDA") setDuplicate(true);
-      if (a.code === "TERLAMBAT" || a.code === "TANGGAL_DEPAN") go(0);
+      if (a.code === "MUNGKIN_GANDA") setDuplicate(a.message);
+      if (a.code === "TERLAMBAT") setLateSince(d.purchase_date);
+      if (a.code === "TERLAMBAT" || a.code === "TANGGAL_DEPAN") go(0, () => void settle(0));
       setProblem(a);
       setSending(false);
     }
@@ -209,23 +289,26 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
     setUndo({ index, items: getValues("items").slice(index, index + count) });
     items.remove(Array.from({ length: count }, (_, k) => index + k));
   };
+  /** Pilihan nota diteruskan ke barang di bawahnya yang belum memilih, supaya daftar panjang tidak dipilih satu-satu. */
+  const fillBelow = (from: number, nota: string) => getValues("items").forEach((i, n) => { if (nota && n > from && !notas.some((f) => f.id === i.receipt_file_id)) setValue(`items.${n}.receipt_file_id`, nota); });
   const setRows = (n: number) => {
     const now = getValues("items");
-    if (n > now.length) items.append(Array.from({ length: Math.min(n, 50) - now.length }, () => ({ ...emptyItem, receipt_file_id: notas.length === 1 ? notas[0]!.id : "" })), { shouldFocus: false });
+    if (n > now.length) items.append(Array.from({ length: Math.min(n, 50) - now.length }, () => ({ ...emptyItem, receipt_file_id: notas.length === 1 ? notas[0]!.id : now.at(-1)!.receipt_file_id })), { shouldFocus: false });
     // Angka dikecilkan: baris paling bawah dihapus, dan masih bisa diurungkan.
     if (n >= 1 && n < now.length) removeRows(n, now.length - Math.floor(n));
   };
   const titles = ["Pembelian", "Barang dan bukti", reimburse ? "Tujuan dan konfirmasi" : paysNow ? "Pembayaran dan konfirmasi" : "Konfirmasi"];
   const last = step === 2;
+  const waiting = last && uploads.busy;
   const main = (
-    <Button type="submit" className="flex-1 lg:flex-none lg:px-8" disabled={sending}>
-      {sending ? <><Spinner />Mengirim…</> : last ? (mode === "staf" ? "Periksa dan simpan" : "Periksa dan kirim") : <>Lanjut<ArrowRight size={18} aria-hidden /></>}
+    <Button type="submit" className="flex-1 lg:flex-none lg:px-8" disabled={sending || waiting || !ready}>
+      {sending ? <><Spinner />Mengirim…</> : waiting ? <><Spinner />Mengunggah berkas…</> : last ? (mode === "staf" ? "Periksa dan simpan" : "Periksa dan kirim") : <>Lanjut<ArrowRight size={18} aria-hidden /></>}
     </Button>
   );
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <form noValidate onSubmit={(e) => { e.preventDefault(); void (last ? review() : next()); }} className="min-w-0 pb-28 lg:pb-0">
+      <form id={FORM} method="post" noValidate onSubmit={(e) => { e.preventDefault(); void (last ? review() : next()); }} className="min-w-0 pb-28 lg:pb-0">
         <ol className="mb-6 grid grid-cols-3 items-start gap-2">
           {titles.map((t, i) => (
             <li key={t} aria-current={i === step ? "step" : undefined}>
@@ -239,17 +322,18 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
         {revision && <div className="mb-5"><Notice tone="tunggu" title={`Catatan bendahara untuk ${revision.code}`}>{revision.reason}</Notice></div>}
         <Card>
           <h2 ref={heading} tabIndex={-1} className="mb-5 text-xl font-bold outline-none">{titles[step]}</h2>
+          {restored && <div className="mb-5"><Notice tone="info">Isian terakhirmu di tab ini dipulihkan.{files.length > 0 && " Berkasnya sudah tersimpan, hanya pratinjaunya yang tidak tampil lagi."} <button type="button" onClick={() => { dropDraft(); onReset?.(false); }} className="min-h-11 font-semibold underline underline-offset-4">Kosongkan isian</button></Notice></div>}
 
           {step === 0 && (
             <div className="masuk space-y-5">
-              {saved && <Notice tone="info">Nama, WhatsApp, {saved.account ? "tim, dan rekening" : "dan tim"} diisi dari pengajuan terakhir di perangkat ini. <button type="button" onClick={() => { try { sessionStorage.removeItem(DRAFT); } catch { /* abaikan */ } onForget?.(); }} className="min-h-11 font-semibold underline underline-offset-4">Bukan kamu? Kosongkan</button></Notice>}
+              {saved && <Notice tone="info">Nama, WhatsApp, {saved.account ? "tim, dan rekening" : "dan tim"} diisi dari pengajuan terakhir di perangkat ini. <button type="button" onClick={() => { dropDraft(); onReset?.(true); }} className="min-h-11 font-semibold underline underline-offset-4">Bukan kamu? Kosongkan</button></Notice>}
               {mode !== "revisi" && (
                 <fieldset>
                   <legend className="mb-1.5 text-sm font-semibold">{mode === "staf" ? "Jenis transaksi" : "Siapa yang membayar ke toko?"}</legend>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {KINDS[mode === "staf" ? "staf" : "baru"].map(([k, t, d]) => (
                       <label key={k} className={cx("flex min-h-11 cursor-pointer gap-3 rounded-xl border p-3.5", kind === k ? "border-ink bg-canvas" : "border-edge")}>
-                        <input type="radio" name="kind" className="mt-1 h-4 w-4 accent-primary" checked={kind === k} onChange={() => setValue("kind", k, { shouldDirty: true })} />
+                        <input type="radio" name="kind" value={k} className="mt-1 h-4 w-4 accent-primary" checked={kind === k} onChange={() => setValue("kind", k, { shouldDirty: true })} />
                         <span><span className="block font-semibold">{t}</span><span className="text-sm text-body">{d}</span></span>
                       </label>
                     ))}
@@ -268,13 +352,13 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
               <Controller control={control} name="team_ids" render={({ field }) => (
                 <fieldset aria-describedby={msg("team_ids") ? "team_ids-error" : undefined}>
                   <legend className="text-sm font-semibold">Tim atau divisi</legend>
-                  <p className="mb-2.5 mt-0.5 text-sm text-body">Pilih semua tim yang ikut memakai. Biaya dibagi rata.</p>
+                  <p className="mb-2.5 mt-0.5 text-sm text-body">Pilih semua tim yang ikut memakai. Biaya dibagi rata.{start.dropped && " Ada tim lama yang sudah tidak aktif, jadi cek lagi pilihannya."}</p>
                   <div className="flex flex-wrap gap-2">
                     {teams.map((t, n) => {
                       const on = field.value.includes(t.id);
                       return (
                         <label key={t.id} className={cx("inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors", on ? "border-ink bg-ink text-white" : "border-edge bg-surface")}>
-                          <input ref={n === 0 ? field.ref : undefined} type="checkbox" className="h-4 w-4 accent-primary" checked={on} onBlur={field.onBlur}
+                          <input ref={n === 0 ? field.ref : undefined} type="checkbox" name="team_ids" value={t.id} className="h-4 w-4 accent-primary" checked={on} onBlur={field.onBlur}
                             onChange={() => field.onChange(on ? field.value.filter((x) => x !== t.id) : [...field.value, t.id])} />{t.name}
                         </label>
                       );
@@ -302,11 +386,11 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
 
           {step === 1 && (
             <div className="masuk space-y-8">
-              <UploadBox uploads={uploads} kind="NOTA" max={12} title="Nota pembelian" error={fileErrors.nota} hint="Satu nota boleh dipakai untuk banyak barang. Pastikan tulisan dan totalnya terbaca."
+              <UploadBox uploads={uploads} kind="NOTA" max={12} title="Nota pembelian" error={fileError("NOTA")} hint="Satu nota boleh dipakai untuk banyak barang. Nota panjang boleh difoto beberapa kali, asal tulisan dan totalnya terbaca."
                 onAdded={(made) => { if (notas.length === 0 && made.length === 1) getValues("items").forEach((_, n) => setValue(`items.${n}.receipt_file_id`, made[0]!.id)); }} />
               <div>
                 <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-                  <h3 className="font-bold">Daftar barang</h3>
+                  <div className="max-w-md"><h3 className="font-bold">Daftar barang</h3><p className="mt-0.5 text-sm text-body">Samakan totalnya dengan yang dibayar: tulis harga setelah diskon, dan ongkir atau biaya admin sebagai barang sendiri.</p></div>
                   <label className="flex items-center gap-2 text-sm font-semibold">Banyak jenis barang
                     <input type="number" min={1} max={50} inputMode="numeric" className="control tabular w-20" key={items.fields.length} defaultValue={items.fields.length}
                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} onBlur={(e) => { const n = Math.floor(Number(e.currentTarget.value)); if (n >= 1 && n <= 50) setRows(n); else e.currentTarget.value = String(items.fields.length); }} />
@@ -332,7 +416,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                             <Controller control={control} name={`${p}.unit_price`} render={({ field }) => <MoneyInput {...describe(`${p}.unit_price`, msg(`${p}.unit_price`))} value={field.value} onChange={field.onChange} onBlur={field.onBlur} ref={field.ref} name={field.name} />} />
                           </Field></div>
                           {notas.length !== 1 && <div className="col-span-2 sm:col-span-6"><Field label="Nota untuk barang ini" id={`${p}.receipt_file_id`} error={msg(`${p}.receipt_file_id`)}>
-                            <select className="control" {...describe(`${p}.receipt_file_id`, msg(`${p}.receipt_file_id`))} {...register(`${p}.receipt_file_id`)} value={notas.some((x) => x.id === i?.receipt_file_id) ? i?.receipt_file_id : ""}>
+                            <select className="control" {...describe(`${p}.receipt_file_id`, msg(`${p}.receipt_file_id`))} {...register(`${p}.receipt_file_id`, { onChange: (e) => fillBelow(n, e.target.value) })} value={notas.some((x) => x.id === i?.receipt_file_id) ? i?.receipt_file_id : ""}>
                               <option value="">{notas.length ? "Pilih nota" : "Unggah nota dulu"}</option>
                               {notas.map((x, k) => <option key={x.id} value={x.id}>Nota {k + 1}: {x.name}</option>)}
                             </select>
@@ -355,8 +439,8 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                   <ul className="space-y-1.5">{split.map((s) => <li key={s.teamId} className="flex justify-between gap-3"><span className="text-body">{teamName(s.teamId)}</span><span className="tabular">{rupiah(s.amount)}</span></li>)}</ul>
                 </div>
               )}
-              {!paysNow && <UploadBox uploads={uploads} kind="ACC_KAPTEN" title="Screenshot ACC kapten" error={fileErrors.acc} hint="Tangkapan layar chat yang menunjukkan kapten menyetujui pembelian." />}
-              <UploadBox uploads={uploads} kind="INVOICE" max={5} title="Invoice tambahan (opsional)" hint="Lampirkan bila toko memberi invoice terpisah." />
+              {!paysNow && <UploadBox uploads={uploads} kind="ACC_KAPTEN" title="Screenshot ACC kapten" error={fileError("ACC_KAPTEN")} hint="Tangkapan layar chat yang menunjukkan kapten menyetujui pembelian." />}
+              <UploadBox uploads={uploads} kind="INVOICE" max={5} title="Invoice tambahan (opsional)" error={fileError("INVOICE")} hint="Lampirkan bila toko memberi invoice terpisah." />
             </div>
           )}
 
@@ -385,7 +469,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                     <Field label="Nomor referensi" id="payment.reference" optional error={msg("payment.reference")}><input className="control tabular" {...describe("payment.reference", msg("payment.reference"))} {...register("payment.reference")} /></Field>
                   </div>
                   <Field label="Catatan" id="payment.note" optional error={msg("payment.note")}><input className="control" {...describe("payment.note", msg("payment.note"))} {...register("payment.note")} /></Field>
-                  <UploadBox uploads={uploads} kind="BUKTI_BAYAR" title="Bukti pembayaran" error={fileErrors.bukti} hint="Struk transfer, QRIS, atau foto bukti tunai." />
+                  <UploadBox uploads={uploads} kind="BUKTI_BAYAR" title="Bukti pembayaran" error={fileError("BUKTI_BAYAR")} hint="Struk transfer, QRIS, atau foto bukti tunai." />
                 </div>
               )}
               <div className="divide-y divide-line rounded-xl border border-line">
@@ -400,7 +484,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
                 </Review>
               </div>
               {duplicate && (
-                <div className="space-y-4"><Notice tone="tunggu" title="Cek kemungkinan catatan ganda" live>{problem?.message}</Notice>
+                <div className="space-y-4"><Notice tone="tunggu" title="Cek kemungkinan catatan ganda" live>{duplicate}</Notice>
                   <Field label="Kenapa ini bukan catatan ganda?" id="duplicate_note" error={msg("duplicate_note")}><input className="control" {...describe("duplicate_note", msg("duplicate_note"))} {...register("duplicate_note")} /></Field></div>
               )}
               {mode !== "staf" && (
@@ -416,7 +500,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onFor
             </div>
           )}
 
-          {problem && problem.code !== "MUNGKIN_GANDA" && <div className="mt-5"><Notice tone="buruk" live>{problem.message}{problem.code === "JARINGAN" && " Mengirim ulang tidak akan membuat pengajuan ganda."}</Notice></div>}
+          {problem && problem.code !== "MUNGKIN_GANDA" && <div className="mt-5"><Problem error={problem}>{problem.code === "JARINGAN" && " Mengirim ulang tidak akan membuat pengajuan ganda."}</Problem></div>}
           <div className="mt-6 hidden items-center justify-between lg:flex">
             {step > 0 ? <Button variant="halus" onClick={() => go(step - 1)} disabled={sending}><ArrowLeft size={18} aria-hidden />Kembali</Button> : <span />}
             {main}

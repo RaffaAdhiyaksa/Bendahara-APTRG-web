@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { createContext, type ReactNode, useCallback, useContext, useId, useMemo, useRef, useState } from "react";
 import { ApiError, messageOf, post } from "@/lib/client";
 import { MoneyInput } from "./money";
-import { Button, buttonClass, Field, Notice } from "./ui";
+import { Button, buttonClass, Field, Problem } from "./ui";
 import { Spinner } from "./uploads";
 
 type Request = typeof post;
@@ -99,7 +99,7 @@ export function ActionDialog({ action, label, title, description, fields = [], a
               </Field>
             );
           })}
-          {problem && !problem.fields.some((f) => fields.some((d) => f.path.endsWith(d.name))) && <Notice tone="buruk" live>{problem.message}</Notice>}
+          {problem && !problem.fields.some((f) => fields.some((d) => f.path.endsWith(d.name))) && <Problem error={problem} />}
           <div className="flex flex-wrap justify-end gap-2 pt-1"><Button variant="halus" onClick={() => dialog.current?.close()}>Batal</Button><Button type="submit" variant={variant === "bahaya" ? "bahaya" : "utama"} disabled={busy}>{busy && <Spinner />}{submit}</Button></div>
         </form>
       </dialog>

@@ -3,20 +3,20 @@ import { MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { normalizeWa, PAYMENT, REVIEW, rupiah, statusLink, waktu, whatsappMessage, whatsappUrl } from "@/lib/domain";
 import { CopyButton } from "./copy";
-import type { Submitted, Team } from "./submission-form";
+import { STORED, type SubmitResult } from "./submission-form";
 import { Badge, Button, buttonClass, Card, LateBadge, Notice, PageTitle } from "./ui";
 
-export function ReceiptView({ data, teams, revised }: { data: Submitted; teams: Team[]; revised?: boolean }) {
-  const { result: { receipt: r, token, wa }, values, note } = data;
-  const message = whatsappMessage({ name: values.buyer_name.trim(), code: r.code, teams: values.team_ids.map((id) => teams.find((t) => t.id === id)?.name ?? id), purchaseDate: values.purchase_date, total: r.total, itemCount: values.items.length });
+/** Seluruh isinya dari tanda terima server, jadi yang dikabarkan ke bendahara pasti sama dengan yang tersimpan. */
+export function ReceiptView({ data: { receipt: r, token, wa, stored }, revised }: { data: SubmitResult; revised?: boolean }) {
+  const message = whatsappMessage({ name: r.buyer_name, code: r.code, teams: r.teams, purchaseDate: r.purchase_date, total: r.total, itemCount: r.item_count });
   const link = token ? statusLink(location.origin, r.code, token) : "";
   // Link status ikut dikirim ke bendahara, jadi tetap ada salinannya kalau pemohon lupa menyimpan.
-  const forStaff = `${message}\n\nUntuk bendahara: ${location.origin}/bendahara/riwayat?q=${r.code}${link ? `\nLink status saya (jangan diteruskan): ${link}` : ""}`;
-  const own = normalizeWa(values.contact_wa);
+  const forStaff = `${message}\n\nUntuk bendahara: ${location.origin}/bendahara/transaksi/${r.code}${link ? `\nLink status saya (jangan diteruskan): ${link}` : ""}`;
+  const own = normalizeWa(r.contact_wa ?? "");
   return (
     <div className="masuk mx-auto max-w-2xl space-y-5" role="status">
       <PageTitle sub={revised ? "Bendahara akan meninjau ulang. Link status yang lama tetap berlaku." : "Data dan buktimu sudah tersimpan. Bendahara akan meninjaunya."}>{revised ? "Revisi terkirim" : "Pengajuan terkirim"}</PageTitle>
-      {note && <Notice tone="tunggu">{note}</Notice>}
+      {stored && <Notice tone="tunggu">{STORED}</Notice>}
       <div className="nota bg-surface px-5 pt-6 sm:px-7">
         <p className="text-sm text-body">Kode pengajuan</p>
         <p className="tabular font-display text-3xl font-bold" data-testid="kode">{r.code}</p>

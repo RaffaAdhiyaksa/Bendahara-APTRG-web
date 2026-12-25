@@ -7,8 +7,8 @@ import { rupiah, wibDate } from "@/lib/domain";
 import { CopyButton } from "./copy";
 import { MoneyInput } from "./money";
 import { ActionDialog, useRequest } from "./staff-client";
-import { Button, buttonClass, Field, Notice } from "./ui";
-import { Spinner, UploadBox, useUploads } from "./uploads";
+import { Button, buttonClass, Field, Notice, Problem } from "./ui";
+import { REUPLOADING, Spinner, UploadBox, useUploads } from "./uploads";
 
 /** Panel B1: buka rekening (tercatat), transfer di bank, lalu catat buktinya. Tanpa recipient berarti dibayar langsung ke toko. */
 export function PaymentPanel({ id, total, recipient, formUrl }: { id: string; total: number; recipient: { bank: string; holder: string; last4: string } | null; formUrl: string | null }) {
@@ -23,7 +23,8 @@ export function PaymentPanel({ id, total, recipient, formUrl }: { id: string; to
   const [busy, setBusy] = useState(false);
   const proofName = recipient ? "Bukti transfer" : "Bukti pembayaran";
   const errorOf = (n: string) => problem?.fields.find((f) => f.path === n)?.message;
-  const reveal = async () => { setProblem(null); try { setAccount((await request<{ account: string }>("/api/bendahara/rekening", { id })).account); } catch (e) { setProblem(new ApiError("GAGAL", messageOf(e))); } };
+  const asError = (e: unknown) => (e instanceof ApiError ? e : new ApiError("GAGAL", messageOf(e)));
+  const reveal = async () => { setProblem(null); try { setAccount((await request<{ account: string }>("/api/bendahara/rekening", { id })).account); } catch (e) { setProblem(asError(e)); } };
   const save = async () => {
     const proof = uploads.of("BUKTI_BAYAR").find((f) => f.state === "siap");
     if (!proof) return setProblem(new ApiError("ISIAN", "", [{ path: "proof_file_id", message: uploads.busy ? "Tunggu unggahan selesai." : `Unggah ${proofName.toLowerCase()}.` }]));
@@ -31,7 +32,12 @@ export function PaymentPanel({ id, total, recipient, formUrl }: { id: string; to
     try {
       await request("/api/bendahara/bayar", { transaction_id: id, idempotency_key: key.current, amount: amount ?? 0, ...d, proof_file_id: proof.fileId });
       router.refresh();
-    } catch (e) { setProblem(e instanceof ApiError ? e : new ApiError("GAGAL", messageOf(e))); setBusy(false); }
+    } catch (e) {
+      let a = asError(e);
+      if (a.code === "SESI_BERAKHIR") { uploads.restart(); a = new ApiError(a.code, REUPLOADING); }
+      if (a.code === "JARINGAN") a = new ApiError(a.code, `${a.message} Menyimpan ulang tidak akan mencatat pembayaran dua kali.`);
+      setProblem(a); setBusy(false);
+    }
   };
   return (
     <div className="space-y-6">
@@ -57,7 +63,7 @@ export function PaymentPanel({ id, total, recipient, formUrl }: { id: string; to
             <Field label="Catatan" id="note" optional error={errorOf("note")}><input id="note" className="control" value={d.note} onChange={(e) => set({ ...d, note: e.target.value })} /></Field>
           </div>
           <UploadBox uploads={uploads} kind="BUKTI_BAYAR" title={proofName} hint={recipient ? "Struk dari aplikasi bank." : "Struk transfer, QRIS, atau foto bukti tunai."} error={errorOf("proof_file_id")} />
-          {problem?.message && !problem.fields.length && <Notice tone="buruk" live>{problem.message}</Notice>}
+          {problem?.message && !problem.fields.length && <Problem error={problem} />}
           <Button type="submit" disabled={busy || uploads.busy} className="w-full sm:w-auto">{busy && <Spinner />}Simpan pembayaran</Button>
         </form>
       )}

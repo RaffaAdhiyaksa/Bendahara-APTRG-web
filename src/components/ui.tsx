@@ -38,6 +38,11 @@ export function Notice({ tone = "info", title, children, live }: { tone?: Tone; 
   );
 }
 
+/** Pesan gagal beserta jalan keluarnya. */
+export function Problem({ error, children }: { error: { code: string; message: string }; children?: ReactNode }) {
+  return <Notice tone="buruk" live>{error.message}{children}{error.code === "BELUM_MASUK" && <a href="/masuk" target="_blank" rel="noopener" className="flex min-h-11 w-fit items-center font-semibold underline underline-offset-4">Masuk lagi di tab baru</a>}</Notice>;
+}
+
 export function Field({ label, id, error, hint, optional, children }: { label: string; id: string; error?: string; hint?: ReactNode; optional?: boolean; children: ReactNode }) {
   return (
     <div className="min-w-0">
@@ -84,7 +89,7 @@ export function PublicHeader({ period }: { period?: string }) {
   return (
     <header className="sticky top-0 z-30 px-3 pt-3 sm:px-6">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 rounded-full bg-ink pl-4 pr-1.5 text-white shadow-[0_10px_30px_-14px_rgba(0,0,0,.6)]">
-        <Link href="/" aria-label="APTRG Finance, ajukan reimburse" className="inline-flex min-h-11 items-center"><Logo className="h-5 min-[400px]:h-6 sm:h-7" /></Link>
+        <Link href="/" aria-label="APTRG Finance, ajukan pembelian" className="inline-flex min-h-11 items-center"><Logo className="h-5 min-[400px]:h-6 sm:h-7" /></Link>
         {period && <span className="tabular hidden text-sm text-white/75 md:block">Periode {period}</span>}
         <nav aria-label="Utama" className="flex items-center gap-1">
           <Link href="/status" className={cx(item, "text-white/90 hover:bg-white/10")}>Cek Status</Link>

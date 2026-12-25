@@ -113,6 +113,10 @@ export const ISSUE: Record<string, string> = {
   REFERENSI_GANDA: "Nomor referensi sudah dipakai pembayaran lain",
   PENERIMA_BEDA: "Nama di form B1 berbeda dari nama pembeli",
 };
+export const CATEGORY: Record<string, string> = { SALDO_AWAL: "Saldo awal", PEMASUKAN: "Pemasukan", REIMBURSE: "Reimburse", LANGSUNG: "Pembelian langsung" };
+export const INCOME: Record<string, { label: string; tone: Tone }> = {
+  MENUNGGU: { label: "Menunggu verifikasi", tone: "tunggu" }, TERVERIFIKASI: { label: "Terverifikasi", tone: "baik" }, DIBATALKAN: { label: "Dibatalkan", tone: "netral" },
+};
 export const KIND: Record<string, string> = { REIMBURSE: "Reimburse", LANGSUNG: "Langsung" };
 export const FILE_KIND: Record<string, string> = { NOTA: "Nota", ACC_KAPTEN: "ACC kapten", INVOICE: "Invoice", BUKTI_BAYAR: "Bukti bayar" };
 export type FileKind = "NOTA" | "ACC_KAPTEN" | "INVOICE" | "BUKTI_BAYAR";

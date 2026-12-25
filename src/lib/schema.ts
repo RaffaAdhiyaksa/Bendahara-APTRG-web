@@ -26,6 +26,8 @@ export const purchaseSchema = z.object({
 });
 export const evidenceSchema = z.object({
   items: z.array(itemSchema).min(1, "Tambahkan minimal satu barang.").max(50, "Maksimal 50 barang."),
+  /** Semua foto nota, termasuk yang tidak dipilih untuk barang mana pun. Halaman versi lama tidak mengirimnya. */
+  nota_file_ids: z.array(uuid).max(12, "Maksimal 12 nota.").optional(),
   acc_file_id: z.uuid("Unggah screenshot ACC kapten."),
   invoice_file_ids: z.array(uuid).max(5, "Maksimal 5 invoice."),
 });
@@ -78,6 +80,7 @@ export const uploadStartSchema = z.object({
 export const loginSchema = z.object({ username: text(3, 32, "Isi username."), password: z.string().min(1, "Isi password.").max(200) });
 export const passwordSchema = z.string().min(12, "Minimal 12 karakter.").max(72, "Maksimal 72 karakter.");
 
+const budgetAmount = z.number().int().min(0).max(1_000_000_000_000, "Nominal terlalu besar.");
 /** Tindakan bendahara: satu skema per RPC. Hak akses ditegakkan di fungsi SQL-nya. */
 export const staffActions = {
   review: z.object({ p_id: uuid, p_version: z.number().int().positive(), p_decision: z.enum(["SETUJUI", "MINTA_REVISI", "TOLAK"]), p_reason: optionalText(500).optional() }),
@@ -87,9 +90,11 @@ export const staffActions = {
   resolvePayment: z.object({ p_payment: uuid, p_decision: z.enum(["TERIMA", "BATALKAN"]), p_reason: reason, p_amount: money.nullable() }),
   reversePayment: z.object({ p_payment: uuid, p_reason: reason, p_reopen: z.boolean() }),
   opening: z.object({ p_amount: z.number().int().min(0).max(1_000_000_000_000), p_reason: reason }),
-  income: z.object({ p: z.object({ id: uuid, amount: money, received_on: dateString, source: text(2, 120, "Isi sumber."), reference: optionalText(80), note: optionalText(500) }) }),
+  income: z.object({ p: z.object({ id: uuid, amount: money, received_on: dateString, source: text(2, 120, "Isi sumber."), reference: optionalText(80), note: optionalText(500), verify: z.boolean().optional() }) }),
   decideIncome: z.object({ p_id: uuid, p_decision: z.enum(["VERIFIKASI", "BATALKAN"]), p_reason: optionalText(500).optional() }),
-  budget: z.object({ p_team: z.string().max(40), p_amount: z.number().int().min(0).max(1_000_000_000_000), p_reason: reason }),
+  budget: z.object({ p_team: z.string().max(40), p_amount: budgetAmount, p_reason: reason }),
+  /** Satu isian per tim, dinamai dengan ID timnya. Yang kosong tidak diubah. */
+  budgets: z.object({ p_reason: reason }).catchall(budgetAmount.nullable()).transform(({ p_reason, ...p_amounts }) => ({ p_amounts, p_reason })),
   importMutations: z.object({
     p_file: z.string().min(1).max(150),
     p_rows: z.array(z.object({ occurred_on: dateString, direction: z.enum(["MASUK", "KELUAR"]), amount: money, description: z.string().max(500), reference: z.string().max(80) })).min(1).max(2000),
@@ -97,14 +102,15 @@ export const staffActions = {
   mutationCandidates: z.object({ p_id: uuid }),
   resolveMutation: z.object({ p_id: uuid, p_action: z.enum(["COCOKKAN", "ABAIKAN", "LEPAS"]), p_target: uuid.nullable(), p_note: optionalText(500) }),
   settings: z.object({ p_wa: optionalWa.transform((v) => normalizeWa(v) ?? ""), p_late_policy: optionalText(500), p_mfa: z.boolean(), p_form_b1: z.boolean() }),
-  team: z.object({ p_id: z.string().regex(/^[a-z0-9-]{2,40}$/, "ID hanya huruf kecil, angka, dan strip."), p_name: text(2, 60, "Isi nama tim."), p_position: z.number().int().min(1).max(999), p_active: z.boolean() }),
+  /** Tim baru tidak mengirim ID; database membuatnya dari nama. */
+  team: z.object({ p_id: z.string().regex(/^[a-z0-9-]{2,40}$/, "ID tim tidak valid.").nullable(), p_name: text(2, 60, "Isi nama tim."), p_position: z.number().int().min(1).max(999), p_active: z.boolean() }),
   permission: z.object({ p_role: z.enum(["B1", "B2"]), p_permission: z.string().max(40), p_enabled: z.boolean() }),
   retrySync: z.object({}),
 } as const;
 export type StaffAction = keyof typeof staffActions;
 export const STAFF_RPC: Record<StaffAction, string> = {
   review: "review_transaction", late: "decide_late", claim: "claim_payment", release: "release_payment", resolvePayment: "resolve_payment",
-  reversePayment: "reverse_payment", opening: "set_opening_balance", income: "record_income", decideIncome: "decide_income", budget: "set_budget",
+  reversePayment: "reverse_payment", opening: "set_opening_balance", income: "record_income", decideIncome: "decide_income", budget: "set_budget", budgets: "set_budgets",
   importMutations: "import_mutations", mutationCandidates: "mutation_candidates", resolveMutation: "resolve_mutation", settings: "save_settings",
   team: "save_team", permission: "set_role_permission", retrySync: "retry_jobs",
 };

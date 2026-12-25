@@ -1,19 +1,21 @@
 # Hasil uji
 
-24 Desember 2026, Windows 11, database lokal yang dibangun ulang dari migrasi, build produksi.
+25 Desember 2026, Windows 11, database lokal yang dibangun ulang dari migrasi, build produksi.
 
 | Pemeriksaan | Hasil |
 | --- | --- |
 | ESLint, TypeScript strict, build | Lulus |
 | Unit | 26 dari 26 |
-| Aturan database di Postgres asli | 44 dari 44 |
+| Aturan database di Postgres asli | 51 dari 51 |
 | Sinkronisasi: Supabase lokal asli, Google tiruan | 6 dari 6 |
-| E2E di Chrome | 36 dari 36 |
+| E2E di Chrome | 54 dari 54 |
 | Cadangan lalu pemulihan ke database lain | Jumlah transaksi, berkas, akun, dan kas sama |
 
 E2E juga mencakup link status pribadi, perangkat lain, pakai ulang rekening, pembatalan, dan batas tebakan nomor WA. Ada tiga alur penuh (reimburse, pembayaran langsung dari anggota, dan catatan bendahara) di 360, 390, 768, dan 1366 px: tanpa geser mendatar, pemeriksaan otomatis WCAG A/AA di setiap halaman, keyboard, input kamera, koneksi lambat, unggahan putus, respons hilang, akses tamu, lintas situs, undangan, MFA, dan impor mutasi.
 
 Bug yang ditemukan lewat uji lalu diperbaiki: tanda terima kosong setelah kirim, tabel melebar di 768 px, Enter tidak melanjutkan form, area sentuh logo terlalu kecil, dan akun ber-MFA tidak bisa memulihkan password.
+
+Audit 25 Desember menemukan 24 bug, sebelas di antaranya dibuktikan dulu dengan tes yang gagal di versi lama. Yang utama: foto nota yang tidak dipilih barang hilang, tombol Kembali HP menghapus isian, sesi unggah habis membuat pengajuan buntu, isian otomatis login tidak terbaca, tombol Berikutnya bolak-balik di dua pengajuan, menambah tim bisa menimpa tim lain, dan total Riwayat ikut menghitung yang ditolak. Penjaganya ada di `tests/e2e/regresi.spec.ts` dan `tests/db/alur.test.ts`.
 
 ## Disimulasikan
 - Google Sheets, Drive, dan Form_Bendahara1: tiruan di memori.
