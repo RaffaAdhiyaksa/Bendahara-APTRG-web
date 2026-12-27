@@ -113,7 +113,7 @@ describe("izin", () => {
     expect(await as(lihat, "select public.get_transaction($1)", [r.id])).toMatchObject({ code: r.code });
     // Semua fungsi yang boleh dipanggil akun login, kecuali yang hanya membaca. Fungsi baru otomatis ikut diuji.
     const fns = await q<{ name: string; args: number }>(`select p.proname as name, p.pronargs::int as args from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') and p.proname not in ('dashboard_summary', 'list_transactions', 'get_transaction', 'transaction_checks', 'storage_usage')`);
+      where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') and p.proname not in ('dashboard_summary', 'list_transactions', 'get_transaction', 'transaction_checks', 'storage_usage', 'budget_pace')`);
     expect(fns.length).toBeGreaterThan(20);
     for (const f of fns) await expect(as(lihat, `select public.${f.name}(${Array(f.args).fill("null").join(", ")})`), f.name).rejects.toThrow("TIDAK_BERWENANG|");
     await expect(as(lihat, "update public.transactions set review_status = 'DISETUJUI' where id = $1", [r.id])).rejects.toThrow(/permission denied/);
@@ -429,5 +429,37 @@ describe("penyempurnaan 25 Desember", () => {
     const before = await summary(b2), p = { id: randomUUID(), amount: 77_000, received_on: await today(), source: "Iuran uji", verify: true };
     for (let i = 0; i < 2; i++) await as(b2, "select public.record_income($1)", [JSON.stringify(p)]);
     expect((await summary(b2)).cash).toBe(before.cash + 77_000);
+  });
+  it("notifikasi hanya sampai ke yang perlu dan masih berhak", async () => {
+    const sub = (n: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, p256dh: "B".repeat(87), auth: "A".repeat(22) });
+    const save = (n: string, user: string | null, mine: object[] = []) => as<number>(srv, "select public.save_push($1, $2, $3)", [JSON.stringify(sub(n)), user, JSON.stringify(mine)]);
+    const targets = async (id: string, actor: string | null = null) => { const t = await as<{ staff: { endpoint: string }[]; member: { endpoint: string }[] }>(srv, "select public.push_targets($1, $2)", [id, actor]); return { staff: t.staff.map((x) => x.endpoint.split("/").pop()).sort(), member: t.member.map((x) => x.endpoint.split("/").pop()) }; };
+    const p = await payload(), r = await submit(p);
+    await save("hp-b1", b1.sub); await save("hp-b2", b2.sub); await save("hp-b2", b2.sub);
+    expect(await save("hp-tamu", null, [{ code: r.code, hash: "salah" }])).toBe(0);
+    expect(await save("hp-tamu", null, [{ code: r.code, hash: p.tracking_hash }])).toBe(1);
+    expect(await targets(r.id)).toEqual({ staff: ["hp-b2"], member: ["hp-tamu"] });
+    expect((await targets(r.id, b2.sub)).staff).toEqual([]);
+    await review(b2, r.id);
+    expect((await targets(r.id)).staff).toEqual(["hp-b1"]);
+    // Akun yang dimatikan langsung berhenti menerima, dan perangkat ikut akun yang terakhir masuk.
+    await q("update public.profiles set active = false where user_id = $1", [b1.sub]);
+    expect((await targets(r.id)).staff).toEqual([]);
+    await q("update public.profiles set active = true where user_id = $1", [b1.sub]);
+    await save("hp-b1", b2.sub);
+    expect((await targets(r.id)).staff).toEqual([]);
+    for (let i = 0; i < 12; i++) await save(`banyak-${i}`, b2.sub);
+    expect(await q("select count(*)::int n from public.push_subscriptions where user_id = $1", [b2.sub])).toEqual([{ n: 10 }]);
+    await expect(as(b2, "select * from public.push_subscriptions")).rejects.toThrow(/permission denied/);
+    await expect(as(b2, "select public.push_targets($1)", [r.id])).rejects.toThrow(/permission denied/);
+  });
+  it("laju belanja per tim cocok dengan buku kas dan mengabaikan pembayaran yang dibalik", async () => {
+    const pace = async () => (await as<{ id: string; recent: number; n: number; first_on: string }[]>(b2, "select public.budget_pace()")).find((x) => x.id === "vtol") ?? { recent: 0, n: 0 };
+    const before = await pace(), d = await direct(b1, { total: 60_000, teams: ["vtol"] });
+    expect(await pace()).toMatchObject({ recent: before.recent + 60_000, n: before.n + 1 });
+    const [x] = await q<{ id: string }>("select id from public.payments where transaction_id = $1", [d.id]);
+    await as(b2, "select public.reverse_payment($1, 'Salah catat', false)", [x!.id]);
+    expect((await pace()).recent).toBe(before.recent);
+    await expect(as({ sub: randomUUID() }, "select public.budget_pace()")).rejects.toThrow("TIDAK_BERWENANG|");
   });
 });

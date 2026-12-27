@@ -26,6 +26,24 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 3. Simpan salinan `ACCOUNT_ENC_KEY` di pengelola password. **Bila hilang, semua nomor rekening tersimpan tidak bisa dibuka.** Mengganti `TOKEN_SECRET` mematikan link status lama; kirim ulang lewat Kabari lewat WhatsApp.
 4. Untuk Preview, pakai project Supabase terpisah. Jangan arahkan Preview ke data asli.
 
+### Notifikasi HP
+
+Buat sepasang kunci, lalu isi `VAPID_PUBLIC_KEY` dan `VAPID_PRIVATE_KEY` di Production. Jangan diganti lagi, karena semua perangkat harus menyalakan ulang notifikasinya.
+```powershell
+npx web-push generate-vapid-keys
+```
+
+### Pembaca nota (opsional)
+
+Selama `NOTA_AI_MODEL` kosong, tombolnya tidak muncul dan tidak ada foto yang dikirim.
+
+1. Minta persetujuan pengurus dulu: foto nota dikirim ke Vercel AI Gateway dan penyedia modelnya. Aplikasi hanya memakai penyedia yang tidak melatih model dengan data itu.
+2. Aktifkan AI Gateway di dashboard Vercel dan pasang batas belanja di sana. Kredit gratis bulanan dan syaratnya ada di [halaman harga](https://vercel.com/docs/ai-gateway/pricing).
+3. Isi `NOTA_AI_MODEL` di Production, misalnya `anthropic/claude-haiku-5.5`, lalu deploy ulang. `AI_GATEWAY_API_KEY` tidak perlu di Vercel.
+4. Coba dengan 5 sampai 10 nota asli dan bandingkan hasilnya sebelum diumumkan. Pembacaannya baru diuji dengan server tiruan.
+
+Batasnya 60 foto per jam per alamat dan 300 foto per hari. Hasil baca disimpan, jadi foto yang sama tidak dibayar dua kali.
+
 ## 3. Akun
 
 Salin `.env.example` ke `.env.produksi` (diabaikan Git) dan isi `APP_URL`, `SUPABASE_URL`, serta `SUPABASE_SERVICE_ROLE_KEY` produksi. Biarkan `.env.local` tetap menunjuk ke database lokal. Hapus `.env.produksi` setelah selesai.

@@ -8,5 +8,5 @@ export const metadata: Metadata = { title: "Catat transaksi" };
 export default async function Page() {
   const staff = await requireStaffPage();
   const c = await publicConfig();
-  return (<><PageTitle sub="Aplikasi mengecek catatan serupa sebelum menyimpan, supaya tidak tercatat dua kali.">Catat transaksi</PageTitle>{staff.permissions.includes("catat") ? <RecordTransaction teams={c.teams} latePolicy={c.latePolicy} /> : <Notice tone="tunggu">Akunmu tidak punya hak mencatat transaksi.</Notice>}</>);
+  return (<><PageTitle sub="Aplikasi mengecek catatan serupa sebelum menyimpan, supaya tidak tercatat dua kali.">Catat transaksi</PageTitle>{staff.permissions.includes("catat") ? <RecordTransaction teams={c.teams} latePolicy={c.latePolicy} nota={c.nota} /> : <Notice tone="tunggu">Akunmu tidak punya hak mencatat transaksi.</Notice>}</>);
 }

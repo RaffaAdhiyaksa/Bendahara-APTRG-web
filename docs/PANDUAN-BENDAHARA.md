@@ -16,6 +16,7 @@
 - Pengajuan yang menunggu revisi tetap bisa disetujui atau ditolak kalau sudah jelas lewat chat.
 - Alamat `/bendahara/transaksi/` ditambah kode (misalnya `RB-2627-0001`) langsung membuka transaksinya.
 - Pencarian di Riwayat mencakup kode, pembeli, kebutuhan, dan nama barang. Totalnya tidak menghitung yang ditolak atau dibatalkan.
+- Nyalakan **Notifikasi di perangkat ini** dari Beranda atau Pengaturan. Lihat bagian Notifikasi HP.
 - **Unduh Excel lengkap seminggu sekali.** Database ini tidak punya cadangan otomatis. Beranda mengingatkan setelah 7 hari, dan hanya unduhan tanpa filter yang dihitung.
 
 ## Pembayaran langsung
@@ -64,9 +65,43 @@ Hak B1 dan B2 bisa diubah di Pengaturan. Aturannya dijaga di database, bukan han
 - **Anggaran** adalah batas rencana per tim. Mengubahnya tidak mengubah kas.
 - Pemasukan baru dihitung setelah diverifikasi terhadap mutasi bank. Kalau uangnya sudah terlihat di rekening saat dicatat, centang pilihannya supaya langsung terverifikasi.
 - **Isi semua** di Anggaran per tim mengisi seluruh tim sekaligus dengan satu alasan.
-- **Unduh laporan kas** menghasilkan Excel untuk serah terima atau LPJ: ringkasan, buku kas dengan saldo berjalan, pemasukan, dan anggaran.
+- **Unduh laporan kas** menghasilkan Excel untuk serah terima: ringkasan, buku kas dengan saldo berjalan, pemasukan, dan anggaran.
+- Beranda memperkirakan kapan anggaran tiap tim habis dari pembayaran 60 hari terakhir. Perkiraan baru muncul setelah tim itu punya minimal 3 pembayaran dalam rentang 4 minggu, dan tidak mengubah angka apa pun.
 
 Contoh: saldo awal 1.000.000, masuk 200.000, langsung 150.000, disetujui 100.000. Kas 1.050.000, tersedia 950.000. Setelah reimburse dibayar, keduanya 950.000.
+
+## Notifikasi HP
+
+| Siapa | Dikabari saat |
+| --- | --- |
+| Yang berhak meninjau (awal: B2) | Ada pengajuan atau revisi masuk |
+| Yang berhak membayar (awal: B1) | Pengajuan disetujui dan siap dibayar |
+| Yang berhak rekonsiliasi (awal: B2) | Catatan pembayaran perlu dicek ulang |
+| Anggota | Pengajuannya disetujui, perlu diperbaiki, tidak disetujui, atau dibayar |
+
+- Nyalakan di setiap HP atau laptop yang dipakai. Tindakan sendiri tidak memunculkan notifikasi untuk diri sendiri.
+- **iPhone:** buka web di Safari, tekan Bagikan, pilih Tambah ke Layar Utama, buka dari ikonnya, masuk lagi, baru nyalakan.
+- Isinya kode, nama, kebutuhan, dan nominal, karena bisa terbaca di layar kunci. Nomor rekening dan catatan tidak ikut.
+- Notifikasi bisa terlambat atau hilang kalau HP mati lama. Beranda tetap jadi patokan antrean.
+- Keluar dari akun melepas perangkat itu.
+
+## Baca foto nota
+
+Muncul hanya bila sudah diaktifkan di server.
+
+- Anggota menekan **Baca nota** setelah mengunggah foto. Barang, jumlah, dan harganya terisi, lalu anggota memeriksa dan membetulkannya. Yang dikirim tetap isian anggota.
+- Di detail transaksi, kotak **Beda dengan foto nota** muncul bila total atau tanggalnya tidak sama. Kalau anggota belum membacakannya, peninjau bisa menekan **Cocokkan dengan foto nota**.
+- Hasil bacaan bisa salah, apalagi untuk tulisan tangan. Pakai sebagai pengingat, bukan pengganti membuka notanya. PDF tidak dibaca.
+- Fotonya dikirim ke layanan AI hanya saat tombolnya ditekan.
+
+## LPJ
+
+1. Buka **Lainnya > LPJ**, atau tekan **Buat LPJ** di halaman Kas. Pilih rentang tanggal bayar, atau kosongkan untuk satu periode.
+2. Tunggu sampai semua bukti siap. Tombolnya baru aktif setelah itu.
+3. Tekan **Cetak atau simpan PDF**, lalu pilih tujuan **Simpan sebagai PDF** dan kertas A4.
+
+Isinya ringkasan kas, belanja per tim, daftar transaksi, kolom tanda tangan, dan foto nota bernomor. Angkanya dari buku kas, jadi yang belum dibayar tidak masuk. Pembayaran yang sudah dibatalkan penuh juga tidak masuk.
+Bukti transfer tidak disertakan kecuali dicentang, karena memuat rekening penerima. Pakai laptop kalau buktinya ratusan.
 
 ## Kalau ada yang tidak beres
 

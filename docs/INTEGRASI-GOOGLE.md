@@ -7,13 +7,16 @@ Izin `drive.file` membuat aplikasi hanya bisa membuka file buatannya, jadi Maste
 
 ## Menghubungkan staging
 
-1. Pastikan password akun Google keuangan kuat, hanya diketahui pengelolanya, dan verifikasi 2 langkah aktif.
-2. Masuk ke [Google Cloud Console](https://console.cloud.google.com/) dengan akun itu, buat project, lalu aktifkan **Google Sheets API** dan **Google Drive API**.
-3. Isi OAuth consent screen (External). Daftarkan akun keuangan sebagai test user.
-4. Buat OAuth Client ID bertipe **Web application** dengan redirect URI `https://DOMAIN/api/google/callback`. Untuk lokal: `http://localhost:3000/api/google/callback`.
-5. Isi `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, dan `GOOGLE_EXPECTED_EMAIL` di environment server. Akun lain akan ditolak.
-6. Masuk sebagai B2, buka Integrasi, lalu Hubungkan Google > Siapkan staging > Pratinjau tanpa menulis > Sinkronkan sekarang.
-7. Tekan Cek selisih. Hasilnya harus "Staging sama dengan aplikasi".
+Langkah 1 sampai 6 dikerjakan pemegang akun Google keuangan, sekali saja. Password dan Client secret tidak perlu dikirim ke siapa pun.
+
+1. **Amankan akunnya.** Ganti password, simpan hanya di pengelolanya, dan aktifkan verifikasi 2 langkah.
+2. **Buat project.** Buka [Google Cloud Console](https://console.cloud.google.com/projectcreate) dengan akun itu, beri nama `APTRG Finance`, lalu tekan Create.
+3. **Aktifkan dua API.** Buka [Google Sheets API](https://console.cloud.google.com/apis/library/sheets.googleapis.com) dan [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com), lalu tekan Enable di masing-masing.
+4. **Isi layar persetujuan.** Buka [Google Auth Platform](https://console.cloud.google.com/auth/overview), tekan Get started, isi nama aplikasi dan email, lalu pilih **External**. Di Audience, tambahkan akun keuangan sebagai test user.
+5. **Buat kuncinya.** Di [Clients](https://console.cloud.google.com/auth/clients), tekan Create client, pilih **Web application**, dan isi Authorized redirect URI `https://aptrg-finance.vercel.app/api/google/callback`. Untuk lokal: `http://localhost:3000/api/google/callback`.
+6. **Simpan di server.** Di Vercel > project > Settings > Environment Variables, isi `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, dan `GOOGLE_EXPECTED_EMAIL` untuk Production, lalu deploy ulang. Akun Google lain akan ditolak.
+7. **Hubungkan.** Masuk sebagai B2, buka Integrasi, lalu Hubungkan Google > Siapkan staging > Pratinjau tanpa menulis > Sinkronkan sekarang.
+8. Tekan Cek selisih. Hasilnya harus "Staging sama dengan aplikasi".
 
 > Selama consent screen berstatus **Testing**, izinnya [kedaluwarsa setelah 7 hari](https://developers.google.com/identity/protocols/oauth2).
 > Setelah uji selesai, ubah ke **In production** lalu hubungkan ulang, karena token lama tetap membawa batas 7 hari.

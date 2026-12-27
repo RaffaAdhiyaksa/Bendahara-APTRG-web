@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { MfaSetup } from "@/components/mfa";
+import { PushCard } from "@/components/push";
 import { ActionDialog } from "@/components/staff-client";
 import { Badge, Card, Notice, PageTitle } from "@/components/ui";
 import { daysBetween, PERMISSION, ROLE, STORAGE_LIMIT, type StorageUsage, waktu, wibDate } from "@/lib/domain";
 import { must } from "@/server/http";
+import { pushKey } from "@/server/push";
 import { requireStaffPage } from "@/server/staff";
 import { sessionClient } from "@/server/supabase";
 
@@ -23,6 +25,7 @@ export default async function Page() {
       <PageTitle>Pengaturan</PageTitle>
       <div className="space-y-5">
         <Card id="mfa" title="Keamanan akunmu"><MfaSetup state={staff.mfa} /></Card>
+        {staff.role !== "LIHAT" && <PushCard publicKey={pushKey()} staff />}
         <Card title="Pengajuan dan pembayaran" action={can && <ActionDialog action="settings" label="Ubah" title="Ubah pengaturan" fields={[
           { name: "p_wa", label: "WhatsApp bendahara", value: s.treasurer_wa ?? "", optional: true, hint: "Tujuan tombol WhatsApp di tanda terima. Pastikan pemilik nomornya setuju." }, { name: "p_late_policy", label: "Kebijakan keterlambatan", type: "textarea", value: s.late_policy ?? "", optional: true, hint: "Teks ini tampil ke pemohon yang terlambat." },
           { name: "p_mfa", label: "Wajibkan MFA untuk semua tindakan sensitif", type: "checkbox", value: s.mfa_required }, { name: "p_form_b1", label: "Aktifkan mode form bukti transfer B1", type: "checkbox", value: s.form_b1_enabled }]} />}>

@@ -6,7 +6,7 @@ import { useRequest } from "./staff-client";
 import { STORED, SubmissionForm, type SubmitResult, type Team } from "./submission-form";
 import { Button, buttonClass, Card, Notice } from "./ui";
 
-export function RecordTransaction({ teams, latePolicy }: { teams: Team[]; latePolicy: string | null }) {
+export function RecordTransaction({ teams, latePolicy, nota }: { teams: Team[]; latePolicy: string | null; nota: boolean }) {
   const request = useRequest();
   const [done, setDone] = useState<SubmitResult | null>(null);
   const [round, setRound] = useState(0);
@@ -19,5 +19,5 @@ export function RecordTransaction({ teams, latePolicy }: { teams: Team[]; latePo
       <div className="flex flex-wrap gap-2"><Link href={`/bendahara/transaksi/${saved.id}`} className={buttonClass()}>Buka detail</Link><Button variant="garis" onClick={() => { setDone(null); setRound(round + 1); }}>Catat lagi</Button></div>
     </Card>
   );
-  return <SubmissionForm key={round} mode="staf" teams={teams} latePolicy={latePolicy} request={request} onDone={(r) => { setDone(r); window.scrollTo({ top: 0 }); }} />;
+  return <SubmissionForm key={round} mode="staf" teams={teams} latePolicy={latePolicy} nota={nota} request={request} onDone={(r) => { setDone(r); window.scrollTo({ top: 0 }); }} />;
 }

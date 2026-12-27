@@ -25,7 +25,7 @@ erDiagram
   profiles ||--o{ payments : mencatat
 ```
 
-Tabel pendukung: `settings`, `role_permissions`, `period_counters`, `transaction_files`, `audit_log`, `outbox`, `sync_lock`, `google_connection`, `rate_limits`.
+Tabel pendukung: `settings`, `role_permissions`, `period_counters`, `transaction_files`, `audit_log`, `outbox`, `sync_lock`, `google_connection`, `rate_limits`, `push_subscriptions`.
 
 ## Status yang terpisah
 
@@ -43,5 +43,7 @@ Tabel pendukung: `settings`, `role_permissions`, `period_counters`, `transaction
 - Kode dan nomor WA hanya membaca status, dibatasi 10 percobaan per kode per jam. Merevisi dan membatalkan butuh link.
 - Bucket bukti privat. Tautannya berlaku 60 detik dan hanya untuk bendahara yang masuk.
 - Permintaan dari situs lain ditolak, halaman memakai CSP dengan nonce, dan laju masuk, lacak, kirim, serta unggah dibatasi.
+- Langganan notifikasi hanya bisa dibaca server. Penerimanya dihitung dari hak akun yang masih aktif, dan server hanya mengirim ke layanan notifikasi resmi browser.
+- Hasil baca nota disimpan di `files.reading`. Isinya diperlakukan sebagai data yang belum dipercaya: dirapikan, dibatasi, dan tidak pernah mengubah transaksi sendiri.
 - MFA diminta untuk pembayaran, pembukaan rekening, jurnal pembalik, saldo awal, dan pengaturan bila akun memasangnya. Bisa diwajibkan untuk semua di Pengaturan.
 - `src/server/payout.ts` hanya kerangka dan simulator. Tidak ada rute yang memakainya.

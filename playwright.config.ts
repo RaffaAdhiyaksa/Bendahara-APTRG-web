@@ -10,10 +10,13 @@ export default defineConfig({
   fullyParallel: true,
   reporter: [["list"]],
   use: { baseURL: "http://localhost:3100", channel: process.env.PW_CHANNEL ?? "chrome", locale: "id-ID", timezoneId: "Asia/Jakarta", trace: "retain-on-failure", screenshot: "only-on-failure" },
-  webServer: { command: "npx next start -p 3100", url: "http://localhost:3100/masuk", reuseExistingServer: false, timeout: 60_000 },
+  webServer: [
+    { command: "node tests/e2e/nota-tiruan.mjs", url: "http://localhost:3199", reuseExistingServer: false },
+    { command: "npx next start -p 3100", url: "http://localhost:3100/masuk", reuseExistingServer: false, timeout: 60_000, env: { NOTA_AI_MODEL: "tiruan/nota", NOTA_AI_URL: "http://localhost:3199/v1", AI_GATEWAY_API_KEY: "kunci-tiruan" } },
+  ],
   projects: [
     { name: "siap", testMatch: /siap\.setup\.ts/ },
     ...ukuran.map(([name, width, height]) => ({ name, testMatch: /alur\.spec\.ts/, dependencies: ["siap"], use: { viewport: { width, height }, hasTouch: width < 1000, isMobile: width < 700 } })),
-    { name: "khusus", testMatch: /(khusus|pengelola|regresi)\.spec\.ts/, dependencies: ["siap"], use: { viewport: { width: 390, height: 844 } } },
+    { name: "khusus", testMatch: /(khusus|pengelola|regresi|canggih)\.spec\.ts/, dependencies: ["siap"], use: { viewport: { width: 390, height: 844 } } },
   ],
 });

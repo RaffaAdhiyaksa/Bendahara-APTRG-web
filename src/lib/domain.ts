@@ -79,6 +79,46 @@ export function newsMessage(p: { name: string; code: string; total: number; revi
     : "sudah masuk dan sedang ditinjau.";
   return `Halo ${p.name}, ${jenis(p.code)} ${p.code} sebesar ${rupiah(p.total)} ${isi}\n\nCek status: ${p.link}`;
 }
+/** Isi satu foto nota menurut pembaca otomatis. Selalu usulan, bukan bukti. */
+export type NotaReading = { readable: boolean; date: string | null; total: number | null; items: { name: string; qty: string; unit: string; unit_price: number }[] };
+/** `total` nota yang terbaca (nota panjang bisa dipecah jadi beberapa foto, jadi dijumlah), dan tanggal di nota yang berbeda dari isian. */
+export function compareNota(readings: NotaReading[], claim: { total: number; purchase_date: string }) {
+  const totals = readings.flatMap((r) => (r.total === null ? [] : [r.total]));
+  return { total: totals.length ? totals.reduce((a, b) => a + b, 0) : null, dates: [...new Set(readings.flatMap((r) => (r.date && r.date !== claim.purchase_date ? [r.date] : [])))].sort() };
+}
+export type Pace = { id: string; first_on: string; recent: number; n: number };
+const bulan = new Intl.DateTimeFormat("id-ID", { month: "long", timeZone: "UTC" });
+/**
+ * Kapan sisa anggaran habis kalau belanjanya tetap secepat 60 hari terakhir. `null` bila datanya belum sebulan, terlalu sedikit,
+ * atau habisnya masih lebih dari setahun lagi, karena angkanya belum bisa dipercaya.
+ */
+export function budgetForecast(left: number, pace: Pace | undefined, today: string = wibDate()): { date: string; days: number; label: string } | null {
+  if (!pace || left <= 0 || pace.recent <= 0 || pace.n < 3) return null;
+  const span = daysBetween(pace.first_on, today) + 1;
+  if (span < 28) return null;
+  const days = Math.floor(left / (pace.recent / Math.min(60, span)));
+  if (days > 365) return null;
+  const date = addDays(today, days), d = Number(date.slice(8)), year = date.slice(0, 4);
+  return { date, days, label: `${d <= 10 ? "awal" : d <= 20 ? "pertengahan" : "akhir"} ${bulan.format(new Date(`${date}T00:00:00Z`))}${year === today.slice(0, 4) ? "" : ` ${year}`}` };
+}
+export type Push = { title: string; body: string; url: string };
+type PushFacts = { code: string; buyer_name: string; purpose: string; total: number; review_status: string; payment_status: string };
+/** Isi notifikasi bisa terbaca di layar kunci, jadi nomor rekening dan catatan bendahara tidak pernah ikut. */
+export function staffPush(t: PushFacts): Push | null {
+  const url = `/bendahara/transaksi/${t.code}`, body = `${t.buyer_name}, ${t.purpose} (${t.code})`;
+  if (t.review_status === "MENUNGGU") return { title: `Perlu ditinjau: ${rupiah(t.total)}`, body, url };
+  if (t.payment_status === "PERLU_REKONSILIASI") return { title: `Perlu dicek ulang: ${rupiah(t.total)}`, body, url };
+  if (t.review_status === "DISETUJUI" && t.payment_status === "BELUM_DIBAYAR") return { title: `Siap dibayar: ${rupiah(t.total)}`, body, url };
+  return null;
+}
+export function memberPush(t: PushFacts): Push | null {
+  const say = (title: string, body: string) => ({ title, body: `${t.purpose}, ${rupiah(t.total)}. ${body}`, url: "/status" });
+  if (t.payment_status === "DIBAYAR") return say(`${t.code} sudah dibayar`, isDirect(t.code) ? "Kamu tidak perlu melakukan apa-apa lagi." : "Cek rekeningmu.");
+  if (t.review_status === "PERLU_REVISI") return say(`${t.code} perlu diperbaiki`, "Buka untuk melihat catatan bendahara.");
+  if (t.review_status === "DITOLAK") return say(`${t.code} tidak disetujui`, "Buka untuk melihat alasannya.");
+  if (t.review_status === "DISETUJUI" && t.payment_status === "BELUM_DIBAYAR") return say(`${t.code} disetujui`, "Tinggal menunggu pembayaran.");
+  return null;
+}
 export const whatsappUrl = (phone: string, text: string) => `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 
 export type Status = {

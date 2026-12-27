@@ -3,16 +3,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { NotifyButton } from "@/components/notify";
+import { ReadNotaButton } from "@/components/nota";
 import { PaymentPanel } from "@/components/payment";
 import { Proofs } from "@/components/proofs";
 import { ActionDialog } from "@/components/staff-client";
 import { StatusBadges } from "@/components/transactions";
 import { Badge, buttonClass, Card, Notice, PageTitle } from "@/components/ui";
-import { ACTION, FILE_KIND, ISSUE, KIND, rupiah, SYNC, tanggal, waktu } from "@/lib/domain";
+import { ACTION, compareNota, FILE_KIND, ISSUE, KIND, type NotaReading, rupiah, SYNC, tanggal, waktu } from "@/lib/domain";
 import { trackingCode, uuid } from "@/lib/schema";
 import type { ListResult } from "@/server/filters";
 import { getConnection } from "@/server/google/connection";
 import { must } from "@/server/http";
+import { notaReady } from "@/server/nota";
 import { requireStaffPage } from "@/server/staff";
 import { serviceClient, sessionClient } from "@/server/supabase";
 
@@ -70,6 +72,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     items: t.items.filter((i) => i.receipt_file_id === f.id).map((i) => ({ name: i.name, detail: `${Number(i.qty).toLocaleString("id-ID")} ${i.unit} × ${rupiah(i.unit_price)}`, subtotal: i.subtotal! })) }));
   const undoable = request && t.review_status === "DISETUJUI" && t.payment_status === "BELUM_DIBAYAR";
   const mine = t.payment_status === "DIPROSES" && t.claimed_by === staff.id;
+  // Pembanding dari foto nota, hanya selama masih bisa diputuskan.
+  const notas = openReview || revising ? t.files.filter((f) => f.kind === "NOTA") : [];
+  const readings = new Map((notas.length ? await must(serviceClient().from("files").select("id, reading").in("id", notas.map((f) => f.id))) : []).map((f) => [f.id as string, f.reading as NotaReading | null]));
+  const known = notas.flatMap((f) => readings.get(f.id) ?? []), unread = notas.filter((f) => !readings.get(f.id) && f.mime.startsWith("image/")), seen = compareNota(known, t);
+  const complete = known.length === notas.length && known.every((r) => r.readable), wrongTotal = complete && seen.total !== null && seen.total !== t.total;
   const doubt = t.payments.find((p) => p.status === "PERLU_REKONSILIASI"), paid = t.payments.find((p) => p.status === "TERKONFIRMASI");
 
   return (
@@ -120,6 +127,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
             {t.review_reason && <div className="mt-4"><Notice tone="tunggu" title="Catatan peninjau">{t.review_reason}</Notice></div>}
             {t.similar.length > 0 && <div className="mt-4"><Notice tone="tunggu" title="Mungkin ganda">Nominalnya sama dengan {t.similar.map((s, i) => <span key={s.id}>{i > 0 && ", "}<Link href={`/bendahara/transaksi/${s.id}`} className="font-semibold underline underline-offset-4">{s.code}</Link> ({s.buyer_name})</span>)}. Cek dulu sebelum menyetujui.</Notice></div>}
             {twin && <div className="mt-4"><Notice tone="buruk" title="Nota yang sama sudah dipakai">Berkas notanya persis sama dengan {checks.receipts.map((s, i) => <span key={s.id}>{i > 0 && ", "}<Link href={`/bendahara/transaksi/${s.id}`} className="font-semibold underline underline-offset-4">{s.code}</Link> ({s.buyer_name})</span>)}.</Notice></div>}
+            {(wrongTotal || seen.dates.length > 0) && <div className="mt-4"><Notice tone="tunggu" title="Beda dengan foto nota"><ul>{wrongTotal && <li className="tabular">Total di nota {rupiah(seen.total!)}, yang diajukan {rupiah(t.total)}.</li>}{seen.dates.length > 0 && <li className="tabular">Tanggal di nota {seen.dates.map((d) => tanggal(d)).join(" dan ")}, yang diisi {tanggal(t.purchase_date)}.</li>}</ul>Dibaca otomatis dan bisa salah, jadi cek fotonya.</Notice></div>}
+            {complete && seen.total === t.total && !seen.dates.length && <div className="mt-4"><Notice tone="baik">Total di foto nota terbaca sama. Tetap cek fotonya sebelum menyetujui.</Notice></div>}
+            {known.some((r) => !r.readable) && <div className="mt-4"><Notice tone="tunggu">Ada nota yang tidak terbaca otomatis. Cek sendiri fotonya.</Notice></div>}
+            {unread.length > 0 && notaReady() && can("tinjau") && <div className="mt-4"><ReadNotaButton files={unread.map((f) => f.id)} /></div>}
             {newAccount && t.payment_status !== "DIBAYAR" && <div className="mt-4"><Notice tone="tunggu" title="Nomor rekening diganti saat revisi">Pastikan ke pembeli lewat WhatsApp bahwa rekening •••• {t.recipient_last4} memang miliknya.</Notice></div>}
             {checks.over_budget.length > 0 && <div className="mt-4"><Notice tone="tunggu" title="Melewati anggaran bila disetujui"><ul>{checks.over_budget.map((b) => <li key={b.team} className="tabular">{b.team} lewat {rupiah(b.over)}</li>)}</ul></Notice></div>}
             {openReview && !can("tinjau") && <p className="mt-4 text-sm text-body">Menunggu ditinjau oleh bendahara yang berwenang.</p>}

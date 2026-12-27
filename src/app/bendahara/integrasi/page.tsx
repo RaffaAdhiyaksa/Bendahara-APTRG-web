@@ -5,6 +5,7 @@ import { SYNC, waktu } from "@/lib/domain";
 import { env } from "@/server/env";
 import { canReadMasteran, getConnection, googleConfigured } from "@/server/google/connection";
 import { must } from "@/server/http";
+import { notaReady } from "@/server/nota";
 import { requireStaffPage } from "@/server/staff";
 import { sessionClient } from "@/server/supabase";
 
@@ -41,6 +42,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ h
           <div className="space-y-4 text-sm"><p>Aplikasi tidak menulis ke Masteran. Menulis lewat API tidak menjalankan proses Google Forms, jadi jalurnya baru dibuka setelah script dan trigger lama diperiksa pemiliknya.</p>
             {c && !masteran && manage && (env().GOOGLE_MASTERAN_ID ? <a href="/api/google/hubungkan?masteran=1" className={buttonClass("garis")}>Beri izin baca Masteran</a> : <p className="text-body">Isi GOOGLE_MASTERAN_ID di server untuk mengaktifkan mode baca.</p>)}{masteran && <p>Izin baca aktif. Hanya tab Form_Bendahara1 yang dibaca, untuk transaksi yang memilih mode form B1.</p>}</div>
         </Card>
+        <Card title="Pembaca nota (AI)" action={notaReady() ? <Badge tone="baik">Aktif</Badge> : <Badge tone="tunggu">Belum terhubung</Badge>}><p className="text-sm">Mengisi daftar barang dari foto nota, lalu membandingkannya untuk peninjau. {notaReady() ? "Fotonya dikirim ke layanan AI hanya saat tombolnya ditekan, paling banyak 300 foto sehari." : "Tombolnya baru muncul setelah model AI dipilih di server. Langkahnya ada di docs/DEPLOY.md."}</p></Card>
         <Card title="Transfer otomatis" action={<Badge tone="netral">Nonaktif</Badge>}><p className="text-sm">Semua transfer dilakukan manual di aplikasi bank. Kerangka payout hanya diuji dengan simulator dan tidak terpasang di aplikasi ini.</p></Card>
       </div>
     </>

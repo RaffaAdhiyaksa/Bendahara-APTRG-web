@@ -5,10 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, type FieldPath, type Resolver, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { ApiError, messageOf, post, useReady } from "@/lib/client";
-import { addDays, deadlineFor, isDirect, isLate, type FileKind, rupiah, type SavedProfile, splitByTeam, subtotal, tanggal, wibDate } from "@/lib/domain";
+import { addDays, deadlineFor, isDirect, isLate, type FileKind, type NotaReading, rupiah, type SavedProfile, splitByTeam, subtotal, tanggal, wibDate } from "@/lib/domain";
 import { guestReimburseSchema, itemSchema, paymentSchema, purchaseSchema, recipientSchema, recordSchema, reviseRecipient } from "@/lib/schema";
 import { BankInput } from "./bank";
 import { MoneyInput } from "./money";
+import { NotaReader, type Readings } from "./nota";
 import { Badge, Button, Card, cx, describe, Field, Notice, Problem } from "./ui";
 import { REUPLOADING, Spinner, type Upload, UploadBox, useUploads } from "./uploads";
 
@@ -113,8 +114,8 @@ function typedEarly(start: FormValues): Partial<FormValues> {
   };
 }
 
-export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onReset, request = post, onDone }: {
-  mode: Mode; teams: Team[]; latePolicy: string | null; revision?: RevisionData; saved?: SavedProfile | null; /** Mulai dari form kosong; `forget` ikut melupakan data perangkat. */ onReset?: (forget: boolean) => void; request?: typeof post; onDone: (r: SubmitResult) => void;
+export function SubmissionForm({ mode, teams, latePolicy, nota, revision, saved, onReset, request = post, onDone }: {
+  mode: Mode; teams: Team[]; latePolicy: string | null; /** Pembaca nota otomatis tersedia. */ nota: boolean; revision?: RevisionData; saved?: SavedProfile | null; /** Mulai dari form kosong; `forget` ikut melupakan data perangkat. */ onReset?: (forget: boolean) => void; request?: typeof post; onDone: (r: SubmitResult) => void;
 }) {
   const ready = useReady();
   const [start] = useState(() => startFrom(mode, teams, revision, saved));
@@ -129,6 +130,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onRes
   const [restored, setRestored] = useState(false);
   const [lateSince, setLateSince] = useState("");
   const [undo, setUndo] = useState<{ index: number; items: FormValues["items"] } | null>(null);
+  const [readings, setReadings] = useState<Readings>({});
   const [showAccount, setShowAccount] = useState(false);
   const uploads = useUploads(mode, start.files);
   const { files, restore } = uploads;
@@ -289,6 +291,13 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onRes
     setUndo({ index, items: getValues("items").slice(index, index + count) });
     items.remove(Array.from({ length: count }, (_, k) => index + k));
   };
+  /** Barang dari nota ditambahkan di bawah yang sudah diketik. Baris yang persis sama tidak ditulis dua kali, misalnya setelah halaman dimuat ulang. */
+  const fillFrom = (found: { nota: Upload; reading: NotaReading }[]) => {
+    setReadings((r) => ({ ...r, ...Object.fromEntries(found.map((f) => [f.nota.fileId!, f.reading])) }));
+    const kept = getValues("items").filter((i) => i.name.trim() || i.unit_price !== undefined), same = (a: FormValues["items"][number]) => [a.name, a.qty, a.unit_price, a.receipt_file_id].join("|"), have = new Set(kept.map(same));
+    const added = found.flatMap((f) => f.reading.items.map((i) => ({ ...i, receipt_file_id: f.nota.id }))).filter((i) => !have.has(same(i)));
+    if (added.length) items.replace([...kept, ...added].slice(0, 50));
+  };
   /** Pilihan nota diteruskan ke barang di bawahnya yang belum memilih, supaya daftar panjang tidak dipilih satu-satu. */
   const fillBelow = (from: number, nota: string) => getValues("items").forEach((i, n) => { if (nota && n > from && !notas.some((f) => f.id === i.receipt_file_id)) setValue(`items.${n}.receipt_file_id`, nota); });
   const setRows = (n: number) => {
@@ -388,6 +397,7 @@ export function SubmissionForm({ mode, teams, latePolicy, revision, saved, onRes
             <div className="masuk space-y-8">
               <UploadBox uploads={uploads} kind="NOTA" max={12} title="Nota pembelian" error={fileError("NOTA")} hint="Satu nota boleh dipakai untuk banyak barang. Nota panjang boleh difoto beberapa kali, asal tulisan dan totalnya terbaca."
                 onAdded={(made) => { if (notas.length === 0 && made.length === 1) getValues("items").forEach((_, n) => setValue(`items.${n}.receipt_file_id`, made[0]!.id)); }} />
+              {nota && <NotaReader scope={mode} notas={notas} readings={readings} onRead={fillFrom} date={v.purchase_date} onDate={(d) => setValue("purchase_date", d, { shouldValidate: true, shouldDirty: true })} total={total} />}
               <div>
                 <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                   <div className="max-w-md"><h3 className="font-bold">Daftar barang</h3><p className="mt-0.5 text-sm text-body">Samakan totalnya dengan yang dibayar: tulis harga setelah diskon, dan ongkir atau biaya admin sebagai barang sendiri.</p></div>

@@ -1,10 +1,12 @@
 import { ArrowRight, Download, Plus } from "lucide-react";
 import Link from "next/link";
+import { PushCard } from "@/components/push";
 import { RefreshOnReturn } from "@/components/refresh";
 import { buttonClass, Card, cx, Empty, Notice, PageTitle } from "@/components/ui";
-import { daysBetween, rupiah, STORAGE_LIMIT, STORAGE_WARN, type StorageUsage, wibDate } from "@/lib/domain";
+import { budgetForecast, daysBetween, type Pace, rupiah, STORAGE_LIMIT, STORAGE_WARN, type StorageUsage, wibDate } from "@/lib/domain";
 import { getConnection } from "@/server/google/connection";
 import { must } from "@/server/http";
+import { pushKey } from "@/server/push";
 import { requireStaffPage } from "@/server/staff";
 import { sessionClient } from "@/server/supabase";
 
@@ -16,10 +18,10 @@ type Summary = {
 export default async function Page() {
   const staff = await requireStaffPage();
   const db = await sessionClient();
-  const [s, google, usage, settings, opened, backup, any]: [Summary, unknown, StorageUsage, { treasurer_wa: string | null; late_policy: string | null }, unknown[], { at: string }[], { first_submitted_at: string }[]] = await Promise.all([
+  const [s, google, usage, settings, opened, backup, any, pace]: [Summary, unknown, StorageUsage, { treasurer_wa: string | null; late_policy: string | null }, unknown[], { at: string }[], { first_submitted_at: string }[], Pace[]] = await Promise.all([
     must(db.rpc("dashboard_summary")), getConnection(), must(db.rpc("storage_usage")), must(db.from("settings").select("treasurer_wa, late_policy").single()),
     must(db.from("audit_log").select("id").eq("action", "SALDO_AWAL").limit(1)), must(db.from("audit_log").select("at").eq("action", "EKSPOR_XLSX").eq("detail->>semua", "true").order("id", { ascending: false }).limit(1)),
-    must(db.from("transactions").select("first_submitted_at").order("first_submitted_at").limit(1)),
+    must(db.from("transactions").select("first_submitted_at").order("first_submitted_at").limit(1)), must(db.rpc("budget_pace")),
   ]);
   const can = (p: string) => staff.permissions.includes(p);
   const setup = [
@@ -44,6 +46,7 @@ export default async function Page() {
           {todo.map((t) => <li key={t.tab}><Link href={`/bendahara/pengajuan?tab=${t.tab}`} className={cx("flex min-h-16 items-center gap-3 rounded-2xl border bg-surface px-4 py-3 transition-colors hover:border-ink", t.n ? "border-ink" : "border-line text-body")}><span className="tabular font-display text-3xl font-bold">{t.n}</span><span className="text-sm font-semibold">{t.label}</span></Link></li>)}
         </ul>
         {setup.length > 0 && <Card title="Siapkan dulu"><ul className="divide-y divide-line">{setup.map(([l, href]) => <li key={l}><Link href={href} className="flex min-h-12 items-center justify-between gap-3 text-sm font-semibold underline-offset-4 hover:underline">{l}<ArrowRight size={18} aria-hidden /></Link></li>)}</ul></Card>}
+        {staff.role !== "LIHAT" && <PushCard publicKey={pushKey()} staff quiet />}
         {stale && <Notice tone="tunggu" title="Waktunya unduh cadangan"><p>{backup[0] ? `Unduhan Excel lengkap terakhir ${daysBetween(wibDate(new Date(since)), wibDate())} hari lalu.` : "Belum pernah ada unduhan Excel lengkap."} Simpan seminggu sekali supaya datanya tetap ada walau web bermasalah.</p><a href="/api/bendahara/ekspor?format=xlsx" download className={buttonClass("garis", "mt-3")}><Download size={18} aria-hidden />Unduh Excel</a></Notice>}
         <section aria-labelledby="kas" className="grid overflow-hidden rounded-2xl bg-ink text-white md:grid-cols-2">
           <div className="flex flex-col justify-between gap-6 p-6 sm:p-7">
@@ -59,7 +62,7 @@ export default async function Page() {
         <Card title="Anggaran per tim" action={<p className="flex flex-wrap gap-4 text-xs text-body" aria-hidden><span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-primary" />Dibayar</span><span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-[#e39aa0]" />Disetujui, belum dibayar</span></p>}>
           <ul className="divide-y divide-line">
             {s.teams.map((t) => {
-              const used = t.spent + t.committed, base = Math.max(t.budget, used, 1), left = t.budget - used;
+              const used = t.spent + t.committed, base = Math.max(t.budget, used, 1), left = t.budget - used, soon = t.budget > 0 ? budgetForecast(left, pace.find((p) => p.id === t.id)) : null;
               return (
                 <li key={t.id} className="relative py-3.5 first:pt-0 last:pb-0">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -68,6 +71,7 @@ export default async function Page() {
                   </div>
                   <div className="mt-2 flex h-2 gap-0.5 overflow-hidden rounded bg-line" aria-hidden>{t.spent > 0 && <span className="rounded-r bg-primary" style={{ width: `${(t.spent / base) * 100}%` }} />}{t.committed > 0 && <span className="rounded-r bg-[#e39aa0]" style={{ width: `${(t.committed / base) * 100}%` }} />}</div>
                   {(t.committed > 0 || t.budget > 0) && <p className="tabular mt-1.5 flex flex-wrap justify-between gap-x-4 text-xs text-body"><span>{t.committed > 0 && `Disetujui, belum dibayar ${rupiah(t.committed)}`}</span>{t.budget > 0 && <span className={left < 0 ? "font-semibold text-primary-dark" : ""}>{left < 0 ? `Lewat anggaran ${rupiah(-left)}` : `Sisa ${rupiah(left)}`}</span>}</p>}
+                  {soon && <p className={cx("mt-1 text-xs", soon.days <= 30 ? "font-semibold text-primary-dark" : "text-body")}>{soon.days < 1 ? "Dengan laju belanja sekarang, anggarannya habis hari ini." : `Dengan laju belanja sekarang, anggarannya habis sekitar ${soon.label}.`}</p>}
                 </li>
               );
             })}

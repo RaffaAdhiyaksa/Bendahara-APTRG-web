@@ -49,3 +49,10 @@
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+@media print {
+  @page { size: A4; margin: 16mm 15mm; }
+  html, body { background: #fff; }
+  .lpj { font-size: 10pt; }
+  .lpj * { print-color-adjust: exact; }
+}

@@ -6,23 +6,24 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { messageOf, post, useReady } from "@/lib/client";
 import { isDirect, type SavedProfile, type Status, rupiah, tanggal, waktu } from "@/lib/domain";
 import { lookupSchema } from "@/lib/schema";
+import { PushCard, releasePush } from "./push";
 import { ReceiptView } from "./receipt";
 import { RefreshOnReturn } from "./refresh";
 import { type RevisionData, SubmissionForm, type SubmitResult, type Team } from "./submission-form";
 import { Button, Card, cx, describe, Field, LateBadge, Notice, PageTitle } from "./ui";
 import { Spinner } from "./uploads";
 
-export function NewSubmission({ teams, latePolicy, saved, mine }: { teams: Team[]; latePolicy: string | null; saved: SavedProfile | null; mine: Status[] }) {
+export function NewSubmission({ teams, latePolicy, nota, saved, mine, pushKey }: { teams: Team[]; latePolicy: string | null; nota: boolean; saved: SavedProfile | null; mine: Status[]; pushKey: string | null }) {
   const [done, setDone] = useState<SubmitResult | null>(null);
   const [known, setKnown] = useState(saved);
   const [round, setRound] = useState(0);
   // Yang perlu diperbaiki selalu di atas, sisanya dari yang terbaru.
   const recent = known ? [...mine].sort((a, b) => Number(b.review_status === "PERLU_REVISI") - Number(a.review_status === "PERLU_REVISI")).slice(0, 3) : [];
   const reset = (forget: boolean) => {
-    if (forget) { setKnown(null); void post("/api/perangkat/lupa").catch(() => { /* cookie tetap ada, bisa dihapus lagi dari Cek Status */ }); }
+    if (forget) { setKnown(null); void releasePush(false).then(() => post("/api/perangkat/lupa")).catch(() => { /* cookie tetap ada, bisa dihapus lagi dari Cek Status */ }); }
     setRound(round + 1);
   };
-  if (done) return <ReceiptView data={done} />;
+  if (done) return <ReceiptView data={done} pushKey={pushKey} />;
   return (
     <>
       <PageTitle sub="Isi pembelian dan lampirkan notanya, lalu bendahara memeriksa dan menyelesaikan pembayarannya.">Ajukan Pembelian</PageTitle>
@@ -36,7 +37,7 @@ export function NewSubmission({ teams, latePolicy, saved, mine }: { teams: Team[
         </section>
       )}
       {/* key: mengosongkan isian berarti mulai dari form baru. */}
-      <SubmissionForm key={round} mode="baru" teams={teams} latePolicy={latePolicy} saved={known} onReset={reset} onDone={(r) => { setDone(r); window.scrollTo({ top: 0 }); }} />
+      <SubmissionForm key={round} mode="baru" teams={teams} latePolicy={latePolicy} nota={nota} saved={known} onReset={reset} onDone={(r) => { setDone(r); window.scrollTo({ top: 0 }); }} />
     </>
   );
 }
@@ -77,7 +78,7 @@ function StatusCard({ s, children }: { s: Status; children?: ReactNode }) {
   );
 }
 
-export function TrackStatus({ teams, latePolicy, mine }: { teams: Team[]; latePolicy: string | null; mine: Status[] }) {
+export function TrackStatus({ teams, latePolicy, nota, mine, pushKey }: { teams: Team[]; latePolicy: string | null; nota: boolean; mine: Status[]; pushKey: string | null }) {
   const router = useRouter(), ready = useReady();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
@@ -111,8 +112,8 @@ export function TrackStatus({ teams, latePolicy, mine }: { teams: Team[]; latePo
     return () => window.removeEventListener("popstate", back);
   }, []);
 
-  if (done) return <ReceiptView data={done} revised />;
-  if (revision) return (<><PageTitle sub="Perbaiki bagian yang diminta. Tenggat tetap dihitung dari pengajuan pertama.">Revisi {revision.code}</PageTitle><SubmissionForm mode="revisi" teams={teams} latePolicy={latePolicy} revision={revision} onDone={(r) => { setDone(r); window.scrollTo({ top: 0 }); }} /></>);
+  if (done) return <ReceiptView data={done} revised pushKey={pushKey} />;
+  if (revision) return (<><PageTitle sub="Perbaiki bagian yang diminta. Tenggat tetap dihitung dari pengajuan pertama.">Revisi {revision.code}</PageTitle><SubmissionForm mode="revisi" teams={teams} latePolicy={latePolicy} nota={nota} revision={revision} onDone={(r) => { setDone(r); window.scrollTo({ top: 0 }); }} /></>);
 
   const act = async (name: string, fn: () => Promise<unknown>) => { setBusy(name); setProblem(""); try { await fn(); } catch (e) { setProblem(messageOf(e)); } finally { setBusy(""); } };
   const revise = async (code: string) => {
@@ -147,6 +148,7 @@ export function TrackStatus({ teams, latePolicy, mine }: { teams: Team[]; latePo
             </StatusCard></li>
           ))}
         </ul>
+        {mine.length > 0 && <PushCard publicKey={pushKey} />}
         <Card title={mine.length ? "Cari pengajuan lain" : "Cari pengajuan"}>
           <form method="post" noValidate className="space-y-5" onSubmit={(e) => { e.preventDefault(); lookup(e.currentTarget); }}>
             <div className="grid gap-5 sm:grid-cols-2">
@@ -157,7 +159,7 @@ export function TrackStatus({ teams, latePolicy, mine }: { teams: Team[]; latePo
           </form>
         </Card>
         {found && <div role="status" className="masuk"><StatusCard s={found}>{found.review_status === "PERLU_REVISI" && <p className="mt-3 text-sm text-body">Untuk memperbaikinya, buka link status yang kamu simpan atau minta bendahara mengirim ulang ke WhatsApp-mu.</p>}</StatusCard></div>}
-        {mine.length > 0 && <p className="text-sm text-body">Memakai perangkat bersama? <button type="button" disabled={!!busy} className="min-h-11 font-semibold text-ink underline underline-offset-4" onClick={() => act("lupa", async () => { await post("/api/perangkat/lupa"); router.refresh(); })}>Lupakan perangkat ini</button></p>}
+        {mine.length > 0 && <p className="text-sm text-body">Memakai perangkat bersama? <button type="button" disabled={!!busy} className="min-h-11 font-semibold text-ink underline underline-offset-4" onClick={() => act("lupa", async () => { await releasePush(false); await post("/api/perangkat/lupa"); router.refresh(); })}>Lupakan perangkat ini</button></p>}
       </div>
       <dialog ref={cancel} aria-labelledby="batal-judul" className="w-[min(26rem,calc(100vw-2rem))] rounded-2xl p-6 backdrop:bg-black/60">
         <h2 id="batal-judul" className="text-xl font-bold">Batalkan {target?.code}?</h2>

@@ -3,11 +3,12 @@ import { MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { normalizeWa, PAYMENT, REVIEW, rupiah, statusLink, waktu, whatsappMessage, whatsappUrl } from "@/lib/domain";
 import { CopyButton } from "./copy";
+import { PushCard } from "./push";
 import { STORED, type SubmitResult } from "./submission-form";
 import { Badge, Button, buttonClass, Card, LateBadge, Notice, PageTitle } from "./ui";
 
 /** Seluruh isinya dari tanda terima server, jadi yang dikabarkan ke bendahara pasti sama dengan yang tersimpan. */
-export function ReceiptView({ data: { receipt: r, token, wa, stored }, revised }: { data: SubmitResult; revised?: boolean }) {
+export function ReceiptView({ data: { receipt: r, token, wa, stored }, revised, pushKey }: { data: SubmitResult; revised?: boolean; pushKey: string | null }) {
   const message = whatsappMessage({ name: r.buyer_name, code: r.code, teams: r.teams, purchaseDate: r.purchase_date, total: r.total, itemCount: r.item_count });
   const link = token ? statusLink(location.origin, r.code, token) : "";
   // Link status ikut dikirim ke bendahara, jadi tetap ada salinannya kalau pemohon lupa menyimpan.
@@ -47,6 +48,7 @@ export function ReceiptView({ data: { receipt: r, token, wa, stored }, revised }
           <p className="mt-3 text-sm text-body">{wa ? "Pesannya sudah terisi. Kamu tetap perlu menekan Kirim di WhatsApp." : "Nomor WhatsApp bendahara belum diatur di aplikasi. Salin pesan ini dan kirim sendiri ke bendahara."} Kalau batal, pengajuanmu tetap tersimpan.</p>
         </Card>
       )}
+      <PushCard publicKey={pushKey} />
       <div className="flex flex-wrap gap-2">{revised ? <a href="/status" className={buttonClass("garis")}>Cek status</a> : <Link href="/status" className={buttonClass("garis")}>Cek status</Link>}<Button variant="halus" onClick={() => location.assign("/")}>Ajukan pembelian lain</Button></div>
     </div>
   );

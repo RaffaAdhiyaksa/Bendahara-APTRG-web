@@ -29,10 +29,11 @@ export async function deviceHash(code: string): Promise<string> {
   if (!found) throw new AppError("TIDAK_DITEMUKAN", "Pengajuan ini tidak tersimpan di perangkat ini. Buka lagi lewat link statusnya.", 404);
   return trackingHash(found.token);
 }
+/** Kode dan sidik jari token semua pengajuan yang diingat perangkat ini, untuk dicocokkan database. */
+export const deviceClaims = async () => (await entries()).map((e) => ({ code: e.code, hash: trackingHash(e.token) }));
 export async function deviceStatuses(): Promise<Status[]> {
-  const list = await entries();
-  if (!list.length) return [];
-  return must(serviceClient().rpc("track_many", { p: list.map((e) => ({ code: e.code, hash: trackingHash(e.token) })) }));
+  const p = await deviceClaims();
+  return p.length ? must(serviceClient().rpc("track_many", { p })) : [];
 }
 type Profile = { code: string; buyer_name: string; contact_wa: string | null; team_ids: string[] | null; bank: string | null; name: string | null; last4: string | null; cipher: string | null };
 export async function profileOf(code: string): Promise<Profile> {

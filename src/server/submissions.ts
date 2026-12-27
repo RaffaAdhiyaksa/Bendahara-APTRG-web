@@ -58,5 +58,5 @@ export async function submitGuest(d: z.infer<typeof guestSubmitSchema>) {
   });
   await remember(result.receipt.code, token);
   const { data: s } = await db.from("settings").select("treasurer_wa").single();
-  return { ...forGuest(result), token, wa: (s?.treasurer_wa ?? null) as string | null };
+  return { id: result.receipt.id, ...forGuest(result), token, wa: (s?.treasurer_wa ?? null) as string | null };
 }

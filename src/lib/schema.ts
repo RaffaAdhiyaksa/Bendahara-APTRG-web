@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACCEPTED_MIME, MAX_FILE_BYTES, MAX_PDF_BYTES, PDF_TOO_BIG, QTY_PATTERN, normalizeWa, subtotal } from "./domain";
+import { ACCEPTED_MIME, MAX_FILE_BYTES, MAX_PDF_BYTES, PDF_TOO_BIG, type NotaReading, QTY_PATTERN, normalizeWa, subtotal, wibDate } from "./domain";
 
 const text = (min: number, max: number, msg: string) => z.string().trim().min(min, msg).max(max, `Maksimal ${max} karakter.`);
 const optionalText = (max: number) => z.string().trim().max(max, `Maksimal ${max} karakter.`);
@@ -73,10 +73,32 @@ export const linkSchema = z.object({ link: z.string().regex(TRACK_LINK, "Link st
 export const lookupSchema = z.object({
   code: trackingCode, wa: z.string().refine((v) => normalizeWa(v) !== null, "Isi nomor WA, misalnya 0812 3456 7890.").transform((v) => normalizeWa(v)!),
 });
+/** Server mengirim ke alamat ini, jadi hanya layanan notifikasi resmi browser yang diterima. */
+const PUSH_HOST = /^(fcm\.googleapis\.com|[\w-]+\.push\.services\.mozilla\.com|updates\.push\.services\.mozilla\.com|[\w-]*\.?web\.push\.apple\.com|[\w.-]+\.notify\.windows\.com)$/;
+const pushEndpoint = z.url("Langganan tidak sah.").max(1000).refine((u) => { const { protocol, hostname, port, username } = new URL(u); return protocol === "https:" && !port && !username && PUSH_HOST.test(hostname); }, "Layanan notifikasi browser ini belum didukung.");
+export const pushSchema = z.discriminatedUnion("active", [
+  z.object({ active: z.literal(true), staff: z.boolean(), first: z.boolean(), endpoint: pushEndpoint, p256dh: z.string().regex(/^[\w-]{86,88}=?$/), auth: z.string().regex(/^[\w-]{22}={0,2}$/) }),
+  z.object({ active: z.literal(false), staff: z.boolean().optional(), endpoint: pushEndpoint }),
+]);
 export const uploadStartSchema = z.object({
   kind: z.enum(["NOTA", "ACC_KAPTEN", "INVOICE", "BUKTI_BAYAR"]),
   name: z.string().trim().min(1).max(150), mime: z.enum(ACCEPTED_MIME), size: z.number().int().min(1).max(MAX_FILE_BYTES),
 }).refine((f) => f.mime !== "application/pdf" || f.size <= MAX_PDF_BYTES, { message: PDF_TOO_BIG, path: ["size"] });
+/** Jawaban model tidak dipercaya begitu saja: yang tidak masuk akal dibuang, dan baris yang dikali tidak pas ditulis sebagai satu paket. */
+export const readingSchema = z.object({
+  readable: z.boolean(), date: z.string().nullable(), total: z.number().nullable(),
+  items: z.array(z.object({ name: z.string(), qty: z.number(), unit: z.string(), unit_price: z.number(), subtotal: z.number() })),
+}).transform((r): NotaReading => {
+  const items = r.readable ? r.items.flatMap((i) => {
+    const name = i.name.replace(/\s+/g, " ").trim(), unit = i.unit.trim().slice(0, 20) || "pcs", qty = String(Math.round(i.qty * 1000) / 1000).replace(".", ","), price = Math.round(i.unit_price), sum = Math.round(i.subtotal);
+    if (!name || sum < 1) return [];
+    const exact = price > 0 && QTY_PATTERN.test(qty) && subtotal(qty, price) === sum;
+    const row = exact ? { name: name.slice(0, 120), qty, unit, unit_price: price } : { name: `${name.slice(0, 90)}${qty === "1" ? "" : ` (${qty} ${unit})`}`, qty: "1", unit: qty === "1" ? unit : "paket", unit_price: sum };
+    return money.safeParse(row.unit_price).success ? [row] : [];
+  }).slice(0, 50) : [];
+  const date = r.readable && dateString.safeParse(r.date).success && r.date! <= wibDate() && r.date! > "2020" ? r.date : null, total = r.total === null || !r.readable ? null : Math.round(r.total);
+  return { readable: r.readable && (items.length > 0 || !!total), date, total: money.safeParse(total).success ? total : null, items };
+});
 export const loginSchema = z.object({ username: text(3, 32, "Isi username."), password: z.string().min(1, "Isi password.").max(200) });
 export const passwordSchema = z.string().min(12, "Minimal 12 karakter.").max(72, "Maksimal 72 karakter.");
 

@@ -1,4 +1,4 @@
-import { Download } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionDialog } from "@/components/staff-client";
@@ -26,7 +26,7 @@ export default async function Page() {
   const teamName = (key: string) => s.teams.find((t) => t.id === key.split(":")[1])?.name ?? key;
   return (
     <>
-      <PageTitle sub={<>Saldo kas sekarang <strong className="tabular text-ink">{rupiah(s.cash)}</strong>. Anggaran adalah batas rencana, bukan uang kas.</>} action={<a href="/api/bendahara/ekspor?format=kas" className={buttonClass("garis")} download><Download size={18} aria-hidden />Unduh laporan kas</a>}>Kas dan anggaran</PageTitle>
+      <PageTitle sub={<>Saldo kas sekarang <strong className="tabular text-ink">{rupiah(s.cash)}</strong>. Anggaran adalah batas rencana, bukan uang kas.</>} action={<div className="flex flex-wrap gap-2"><Link href="/bendahara/lpj" className={buttonClass("garis")}><FileText size={18} aria-hidden />Buat LPJ</Link><a href="/api/bendahara/ekspor?format=kas" className={buttonClass("garis")} download><Download size={18} aria-hidden />Unduh laporan kas</a></div>}>Kas dan anggaran</PageTitle>
       <div className="space-y-5">
         <Card title="Saldo awal periode" action={can && <ActionDialog action="opening" label="Ubah" title="Saldo awal" description="Perubahan dicatat lewat jurnal pembalik. Angka lama tidak dihapus." fields={[{ name: "p_amount", label: "Saldo awal", type: "money", value: s.opening }, { name: "p_reason", label: "Dasar angka", type: "textarea", hint: "Contoh: saldo rekening saat serah terima." }]} />}>
           <p className="tabular font-display text-2xl font-bold">{rupiah(s.opening)}</p>

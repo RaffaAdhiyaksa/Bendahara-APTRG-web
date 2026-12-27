@@ -65,7 +65,7 @@ export function clientKey(req: Request) {
   return hmac("ip", ip).toString("base64url").slice(0, 22);
 }
 /** Batas per alamat sengaja longgar: satu Wi-Fi kampus atau operator seluler memakai satu alamat untuk banyak orang. */
-export async function rateLimit(name: string, key: string, limit: number, windowSeconds: number) {
+export async function rateLimit(name: string, key: string, limit: number, windowSeconds: number, message = "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.") {
   const ok = await must(serviceClient().rpc("hit_rate", { p_key: `${name}:${key}`, p_limit: limit, p_window: windowSeconds }));
-  if (!ok) throw new AppError("TERLALU_SERING", "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.", 429);
+  if (!ok) throw new AppError("TERLALU_SERING", message, 429);
 }

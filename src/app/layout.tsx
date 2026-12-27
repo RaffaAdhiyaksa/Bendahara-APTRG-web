@@ -12,6 +12,7 @@ export const metadata: Metadata = {
   description: "Pengajuan reimburse dan pencatatan keuangan APTRG Telkom University.",
   robots: { index: false, follow: false },
   icons: { icon: "/favicon-32.png", apple: "/apple-touch-icon.png" },
+  manifest: "/anggota.webmanifest", appleWebApp: { capable: true, title: "APTRG Finance" },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#111111", interactiveWidget: "resizes-content" };
 
